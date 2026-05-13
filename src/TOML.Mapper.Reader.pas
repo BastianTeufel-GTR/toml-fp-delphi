@@ -38,6 +38,10 @@ type
     function ReadEnumValue(AToml: TTOMLValue; ATarget: TRttiType;
                            const AMember: TTomlMemberDescriptor;
                            const APath: string): TValue;
+    function ReadDateTimeValue(AToml: TTOMLValue; ATarget: TRttiType;
+                               const AMember: TTomlMemberDescriptor;
+                               AConfig: ITomlMapperConfig;
+                               const APath: string): TValue;
     function ReadMemberValue(AToml: TTOMLValue;
                              ATarget: TRttiType;
                              const AMember: TTomlMemberDescriptor;
@@ -280,6 +284,45 @@ begin
     'Expected TOML string or integer for enum at ' + APath, APath);
 end;
 
+function TTomlReader.ReadDateTimeValue(AToml: TTOMLValue; ATarget: TRttiType;
+  const AMember: TTomlMemberDescriptor;
+  AConfig: ITomlMapperConfig; const APath: string): TValue;
+var
+  D: TDateTime;
+  Kind: TTomlDateTimeKind;
+  TI: PTypeInfo;
+begin
+  if not (AToml is TTOMLDateTime) then
+    raise ETomlMapperException.Create(
+      'Expected TOML datetime at ' + APath, APath);
+  D := TTOMLDateTime(AToml).Value;
+  TI := ATarget.Handle;
+
+  if TTomlAttr.Find<TomlDateOnlyAttribute>(AMember.Attributes) <> nil then
+    Kind := tdkLocalDate
+  else if TTomlAttr.Find<TomlTimeOnlyAttribute>(AMember.Attributes) <> nil then
+    Kind := tdkLocalTime
+  else if TTomlAttr.Find<TomlLocalDateTimeAttribute>(AMember.Attributes) <> nil then
+    Kind := tdkLocalDateTime
+  else if TTomlAttr.Find<TomlOffsetDateTimeAttribute>(AMember.Attributes) <> nil then
+    Kind := tdkOffsetDateTime
+  else if TI = TypeInfo(TDate) then
+    Kind := tdkLocalDate
+  else if TI = TypeInfo(TTime) then
+    Kind := tdkLocalTime
+  else
+    Kind := AConfig.GetDefaultDateTimeKind;
+
+  case Kind of
+    tdkLocalDate: D := Trunc(D);
+    tdkLocalTime: D := Frac(D);
+  end;
+
+  if TI = TypeInfo(TDate) then Exit(TValue.From<TDate>(D));
+  if TI = TypeInfo(TTime) then Exit(TValue.From<TTime>(D));
+  Exit(TValue.From<TDateTime>(D));
+end;
+
 function TTomlReader.ReadMemberValue(AToml: TTOMLValue; ATarget: TRttiType;
   const AMember: TTomlMemberDescriptor; AConfig: ITomlMapperConfig;
   const APath: string): TValue;
@@ -301,7 +344,15 @@ begin
       end;
 
     tkFloat:
-      Result := ReadFloatValue(AToml, ATarget, APath);
+      begin
+        TI := ATarget.Handle;
+        if (TI = TypeInfo(TDateTime)) or
+           (TI = TypeInfo(TDate))     or
+           (TI = TypeInfo(TTime)) then
+          Result := ReadDateTimeValue(AToml, ATarget, AMember, AConfig, APath)
+        else
+          Result := ReadFloatValue(AToml, ATarget, APath);
+      end;
 
     tkUString, tkLString, tkWString, tkString, tkChar, tkWChar:
       Result := ReadStringValue(AToml, ATarget, APath);

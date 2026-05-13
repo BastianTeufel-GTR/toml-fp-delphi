@@ -50,7 +50,8 @@ uses
   TOML.Tests.Mapper.Reader.Integers in 'TOML.Tests.Mapper.Reader.Integers.pas',
   TOML.Tests.Mapper.Reader.BoolFloat in 'TOML.Tests.Mapper.Reader.BoolFloat.pas',
   TOML.Tests.Mapper.Reader.Strings in 'TOML.Tests.Mapper.Reader.Strings.pas',
-  TOML.Tests.Mapper.Reader.Enums in 'TOML.Tests.Mapper.Reader.Enums.pas';
+  TOML.Tests.Mapper.Reader.Enums in 'TOML.Tests.Mapper.Reader.Enums.pas',
+  TOML.Tests.Mapper.Reader.DateTime in 'TOML.Tests.Mapper.Reader.DateTime.pas';
 
 var
   Runner: ITestRunner;
