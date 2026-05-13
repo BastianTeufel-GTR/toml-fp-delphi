@@ -1,9 +1,7 @@
 {*******************************************************************************
   Unit Name: TOML.Mapper.Reader
   Purpose:   Walk a TTOMLTable and populate the public fields/properties of a
-             Pascal class via RTTI. Phase 3 covers scalars, enums, datetime,
-             arrays of primitives, and flat classes. Phase 4 extends to nested
-             classes and class-typed containers.
+             Pascal class via RTTI. Phase 3 grows incrementally per task.
 
   Copyright (c) 1984-2026 GTR mbH
 *******************************************************************************}
@@ -24,6 +22,18 @@ uses
 
 type
   TTomlReader = class
+  strict private
+    function OptionsFromConfig(AConfig: ITomlMapperConfig): TTomlEnumerationOptions;
+    function MemberType(const AMember: TTomlMemberDescriptor): TRttiType;
+    procedure SetMemberValue(const AMember: TTomlMemberDescriptor;
+                             AInstance: TObject; const AValue: TValue);
+    function ReadIntegerValue(AToml: TTOMLValue; ATarget: TRttiType;
+                              const APath: string): TValue;
+    function ReadMemberValue(AToml: TTOMLValue;
+                             ATarget: TRttiType;
+                             const AMember: TTomlMemberDescriptor;
+                             AConfig: ITomlMapperConfig;
+                             const APath: string): TValue;
   public
     procedure PopulateObject(AObject: TObject;
                              ATable: TTOMLTable;
@@ -33,15 +43,145 @@ type
 
 implementation
 
-procedure TTomlReader.PopulateObject(AObject: TObject;
-  ATable: TTOMLTable; AConfig: ITomlMapperConfig;
-  ACache: TTomlRttiCache);
+function TTomlReader.OptionsFromConfig(
+  AConfig: ITomlMapperConfig): TTomlEnumerationOptions;
+begin
+  Result := TTomlEnumerationOptions.Defaults;
+  Result.MembersSet        := AConfig.GetMembersSet;
+  Result.Visibility        := AConfig.GetVisibility;
+  Result.IgnoreFieldPrefix := AConfig.GetIgnoreFieldPrefix;
+  Result.MemberCase        := AConfig.GetMemberCase;
+  Result.CustomCase        := AConfig.GetMemberCustomCase;
+  Result.IgnoreMembers     := AConfig.GetIgnoreMembers;
+end;
+
+function TTomlReader.MemberType(
+  const AMember: TTomlMemberDescriptor): TRttiType;
+begin
+  if AMember.RttiField <> nil then
+    Result := AMember.RttiField.FieldType
+  else
+    Result := AMember.RttiProp.PropertyType;
+end;
+
+procedure TTomlReader.SetMemberValue(
+  const AMember: TTomlMemberDescriptor; AInstance: TObject;
+  const AValue: TValue);
+begin
+  if AMember.RttiField <> nil then
+    AMember.RttiField.SetValue(AInstance, AValue)
+  else
+    AMember.RttiProp.SetValue(AInstance, AValue);
+end;
+
+function TTomlReader.ReadIntegerValue(AToml: TTOMLValue; ATarget: TRttiType;
+  const APath: string): TValue;
+var
+  I: Int64;
+  TI: PTypeInfo;
+begin
+  if not (AToml is TTOMLInteger) then
+    raise ETomlMapperException.Create(
+      'Expected TOML integer at ' + APath +
+      ', got ' + AToml.ClassName, APath);
+  I := TTOMLInteger(AToml).Value;
+  TI := ATarget.Handle;
+
+  if TI = TypeInfo(ShortInt) then
+  begin
+    if (I < Low(ShortInt)) or (I > High(ShortInt)) then
+      raise ETomlMapperException.Create(
+        'Value out of ShortInt range', APath);
+    Exit(TValue.From<ShortInt>(ShortInt(I)));
+  end;
+  if TI = TypeInfo(SmallInt) then
+  begin
+    if (I < Low(SmallInt)) or (I > High(SmallInt)) then
+      raise ETomlMapperException.Create(
+        'Value out of SmallInt range', APath);
+    Exit(TValue.From<SmallInt>(SmallInt(I)));
+  end;
+  if TI = TypeInfo(Integer) then
+  begin
+    if (I < Low(Integer)) or (I > High(Integer)) then
+      raise ETomlMapperException.Create(
+        'Value out of Integer range', APath);
+    Exit(TValue.From<Integer>(Integer(I)));
+  end;
+  if TI = TypeInfo(Int64) then
+    Exit(TValue.From<Int64>(I));
+  if TI = TypeInfo(Byte) then
+  begin
+    if (I < 0) or (I > 255) then
+      raise ETomlMapperException.Create(
+        'Value out of Byte range', APath);
+    Exit(TValue.From<Byte>(Byte(I)));
+  end;
+  if TI = TypeInfo(Word) then
+  begin
+    if (I < 0) or (I > 65535) then
+      raise ETomlMapperException.Create(
+        'Value out of Word range', APath);
+    Exit(TValue.From<Word>(Word(I)));
+  end;
+  if TI = TypeInfo(Cardinal) then
+  begin
+    if (I < 0) or (I > Int64($FFFFFFFF)) then
+      raise ETomlMapperException.Create(
+        'Value out of Cardinal range', APath);
+    Exit(TValue.From<Cardinal>(Cardinal(I)));
+  end;
+  if TI = TypeInfo(UInt64) then
+  begin
+    if I < 0 then
+      raise ETomlMapperException.Create(
+        'UInt64 cannot accept negative TOML integer', APath);
+    Exit(TValue.From<UInt64>(UInt64(I)));
+  end;
+  raise ETomlMapperException.Create(
+    'Unsupported integer target type ' + ATarget.Name, APath);
+end;
+
+function TTomlReader.ReadMemberValue(AToml: TTOMLValue; ATarget: TRttiType;
+  const AMember: TTomlMemberDescriptor; AConfig: ITomlMapperConfig;
+  const APath: string): TValue;
+begin
+  case ATarget.TypeKind of
+    tkInteger, tkInt64:
+      Result := ReadIntegerValue(AToml, ATarget, APath);
+  else
+    raise ETomlMapperException.Create(
+      'Unsupported target kind for ' + AMember.RawName +
+      ' (' + IntToStr(Ord(ATarget.TypeKind)) + ')', APath);
+  end;
+end;
+
+procedure TTomlReader.PopulateObject(AObject: TObject; ATable: TTOMLTable;
+  AConfig: ITomlMapperConfig; ACache: TTomlRttiCache);
+var
+  Opts: TTomlEnumerationOptions;
+  Members: TArray<TTomlMemberDescriptor>;
+  Member: TTomlMemberDescriptor;
+  Toml: TTOMLValue;
+  Target: TRttiType;
+  Value: TValue;
 begin
   if AObject = nil then
     raise ETomlMapperException.Create('PopulateFromToml: AObject is nil', '');
   if ATable = nil then
     raise ETomlMapperException.Create('PopulateFromToml: ATable is nil', '');
-  { Phase 3 grows this method incrementally per task. }
+
+  Opts := OptionsFromConfig(AConfig);
+  Members := ACache.GetMembers(AObject.ClassInfo, Opts);
+
+  for Member in Members do
+  begin
+    if not ATable.TryGetValue(Member.Key, Toml) then
+      Continue;
+    Target := MemberType(Member);
+    Value  := ReadMemberValue(Toml, Target, Member, AConfig, Member.Key);
+    SetMemberValue(Member, AObject, Value);
+  end;
 end;
 
 end.
