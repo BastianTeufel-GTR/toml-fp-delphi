@@ -52,7 +52,8 @@ uses
   TOML.Tests.Mapper.Reader.Strings in 'TOML.Tests.Mapper.Reader.Strings.pas',
   TOML.Tests.Mapper.Reader.Enums in 'TOML.Tests.Mapper.Reader.Enums.pas',
   TOML.Tests.Mapper.Reader.DateTime in 'TOML.Tests.Mapper.Reader.DateTime.pas',
-  TOML.Tests.Mapper.Reader.Arrays in 'TOML.Tests.Mapper.Reader.Arrays.pas';
+  TOML.Tests.Mapper.Reader.Arrays in 'TOML.Tests.Mapper.Reader.Arrays.pas',
+  TOML.Tests.Mapper.Reader.MemberAttrs in 'TOML.Tests.Mapper.Reader.MemberAttrs.pas';
 
 var
   Runner: ITestRunner;
