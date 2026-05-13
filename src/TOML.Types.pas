@@ -264,7 +264,9 @@ type
     function GetAsTable: TTOMLTable; override;
   public
     { Creates a new empty TOML table }
-    constructor Create;
+    constructor Create; overload;
+    { Creates a new TOML table, optionally marking it as an inline table }
+    constructor Create(AInline: Boolean); overload;
     destructor Destroy; override;
 
     { Adds a key-value pair to the table.
@@ -469,8 +471,16 @@ end;
 
 constructor TTOMLTable.Create;
 begin
-  inherited Create(tvtTable);
-  FBody := TTOMLTableEntryList.Create;
+  Create(False);
+end;
+
+constructor TTOMLTable.Create(AInline: Boolean);
+begin
+  if AInline then
+    inherited Create(tvtInlineTable)
+  else
+    inherited Create(tvtTable);
+  FBody  := TTOMLTableEntryList.Create;
   FIndex := TTOMLTableDict.Create;
 end;
 

@@ -100,7 +100,8 @@ type
     /// <returns>A freshly-allocated TTOMLTable owned by the caller.</returns>
     function WriteObject(AObject: TObject;
                          AConfig: ITomlMapperConfig;
-                         ACache: TTomlRttiCache): TTOMLTable;
+                         ACache: TTomlRttiCache;
+                         AInline: Boolean = False): TTOMLTable;
   end;
 
 implementation
@@ -413,17 +414,13 @@ function TTomlWriter.MakeClassValue(AObject: TObject;
   const AMember: TTomlMemberDescriptor; AConfig: ITomlMapperConfig;
   const APath: string): TTOMLValue;
 var
-  Sub: TTOMLTable;
+  Inline_: Boolean;
 begin
+  Inline_ := IsTomlInlineRequested(AMember);
   if AObject = nil then
-  begin
-    Sub := TTOMLTable.Create;
-    Exit(Sub);
-  end;
-  Sub := WriteObject(AObject, AConfig, FCache);
-  Result := Sub;
+    Exit(TTOMLTable.Create(Inline_));
+  Result := WriteObject(AObject, AConfig, FCache, Inline_);
   if APath = '' then ;
-  if AMember.RawName = '' then ;
 end;
 
 function TTomlWriter.IsDefaultValue(const AValue: TValue): Boolean;
@@ -521,7 +518,8 @@ begin
 end;
 
 function TTomlWriter.WriteObject(AObject: TObject;
-  AConfig: ITomlMapperConfig; ACache: TTomlRttiCache): TTOMLTable;
+  AConfig: ITomlMapperConfig; ACache: TTomlRttiCache;
+  AInline: Boolean): TTOMLTable;
 var
   Opts:      TTomlEnumerationOptions;
   Members:   TArray<TTomlMemberDescriptor>;
@@ -535,7 +533,7 @@ begin
 
   PrevCache := FCache;
   FCache    := ACache;
-  Result    := TTOMLTable.Create;
+  Result    := TTOMLTable.Create(AInline);
   try
     Opts    := OptionsFromConfig(AConfig);
     Members := ACache.GetMembers(AObject.ClassInfo, Opts);
