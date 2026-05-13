@@ -12,6 +12,7 @@ interface
 uses
   System.SysUtils,
   System.Classes,
+  System.Generics.Collections,
   System.Rtti,
   System.TypInfo,
   TOML.Types,
@@ -32,6 +33,7 @@ type
     function ReadBooleanValue(AToml: TTOMLValue; ATarget: TRttiType;
                               const APath: string): TValue;
     function ReadFloatValue(AToml: TTOMLValue; ATarget: TRttiType;
+                            AConfig: ITomlMapperConfig;
                             const APath: string): TValue;
     function ReadStringValue(AToml: TTOMLValue; ATarget: TRttiType;
                              const APath: string): TValue;
@@ -182,18 +184,20 @@ begin
 end;
 
 function TTomlReader.ReadFloatValue(AToml: TTOMLValue; ATarget: TRttiType;
-  const APath: string): TValue;
+  AConfig: ITomlMapperConfig; const APath: string): TValue;
 var
   D: Double;
   TI: PTypeInfo;
 begin
   if AToml is TTOMLFloat then
     D := TTOMLFloat(AToml).Value
-  else if AToml is TTOMLInteger then
+  else if (AToml is TTOMLInteger) and not AConfig.GetStrictTypes then
     D := TTOMLInteger(AToml).Value
   else
     raise ETomlMapperException.Create(
-      'Expected TOML float or integer at ' + APath, APath);
+      'Expected TOML float at ' + APath +
+      ' (StrictTypes=' + BoolToStr(AConfig.GetStrictTypes, True) + ')',
+      APath);
   TI := ATarget.Handle;
   if TI = TypeInfo(Single)   then Exit(TValue.From<Single>(D));
   if TI = TypeInfo(Double)   then Exit(TValue.From<Double>(D));
@@ -447,7 +451,7 @@ begin
            (TI = TypeInfo(TTime)) then
           Result := ReadDateTimeValue(AToml, ATarget, AMember, AConfig, APath)
         else
-          Result := ReadFloatValue(AToml, ATarget, APath);
+          Result := ReadFloatValue(AToml, ATarget, AConfig, APath);
       end;
 
     tkUString, tkLString, tkWString, tkString, tkChar, tkWChar:
@@ -474,6 +478,8 @@ var
   Toml: TTOMLValue;
   Target: TRttiType;
   Value: TValue;
+  Known: TStringList;
+  KV: TPair<string, TTOMLValue>;
 begin
   if AObject = nil then
     raise ETomlMapperException.Create('PopulateFromToml: AObject is nil', '');
@@ -482,6 +488,22 @@ begin
 
   Opts := OptionsFromConfig(AConfig);
   Members := ACache.GetMembers(AObject.ClassInfo, Opts);
+
+  if not AConfig.GetIgnoreUnknownKeys then
+  begin
+    Known := TStringList.Create;
+    try
+      Known.CaseSensitive := True;
+      for Member in Members do
+        Known.Add(Member.Key);
+      for KV in ATable.Items do
+        if Known.IndexOf(KV.Key) < 0 then
+          raise ETomlMapperException.Create(
+            'Unknown TOML key "' + KV.Key + '"', KV.Key);
+    finally
+      Known.Free;
+    end;
+  end;
 
   for Member in Members do
   begin

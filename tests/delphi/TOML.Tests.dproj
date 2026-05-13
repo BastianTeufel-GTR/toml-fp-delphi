@@ -103,6 +103,7 @@
         <DCCReference Include="TOML.Tests.Mapper.Reader.DateTime.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.Reader.Arrays.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.Reader.MemberAttrs.pas"/>
+        <DCCReference Include="TOML.Tests.Mapper.Reader.ShapeConfig.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>
