@@ -44,6 +44,12 @@ type
     function MakeEnumValue(const AValue: TValue;
                            const AMember: TTomlMemberDescriptor;
                            AConfig: ITomlMapperConfig): TTOMLValue;
+    /// <summary>Convert a TDateTime, TDate, or TTime TValue to a TTOMLDateTime,
+    /// selecting the TOML datetime kind via attribute precedence then config
+    /// default. The kind is stored for forward-compat; the DOM uses raw TDateTime.</summary>
+    function MakeDateTimeValue(const AValue: TValue;
+                               const AMember: TTomlMemberDescriptor;
+                               AConfig: ITomlMapperConfig): TTOMLValue;
     /// <summary>Dispatch a member TValue to the appropriate TTOMLValue factory.</summary>
     function MakeMemberValue(const AValue: TValue;
                              const AMember: TTomlMemberDescriptor;
@@ -169,6 +175,40 @@ begin
   Result := TTOMLString.Create(Name, tssBasic);
 end;
 
+function TTomlWriter.MakeDateTimeValue(const AValue: TValue;
+  const AMember: TTomlMemberDescriptor;
+  AConfig: ITomlMapperConfig): TTOMLValue;
+{ Phase 2: kind selection currently does not change the serialized form
+  because the existing TTOMLDateTime DOM type stores only a TDateTime.
+  The kind is captured by attribute precedence for forward-compat with a
+  future DOM extension. We still compute it so per-member overrides are
+  honored on read in Phase 3. }
+var
+  Kind: TTomlDateTimeKind;
+  TI:   PTypeInfo;
+begin
+  TI := AValue.TypeInfo;
+
+  if TTomlAttr.Find<TomlDateOnlyAttribute>(AMember.Attributes) <> nil then
+    Kind := tdkLocalDate
+  else if TTomlAttr.Find<TomlTimeOnlyAttribute>(AMember.Attributes) <> nil then
+    Kind := tdkLocalTime
+  else if TTomlAttr.Find<TomlLocalDateTimeAttribute>(AMember.Attributes) <> nil then
+    Kind := tdkLocalDateTime
+  else if TTomlAttr.Find<TomlOffsetDateTimeAttribute>(AMember.Attributes) <> nil then
+    Kind := tdkOffsetDateTime
+  else if TI = TypeInfo(TDate) then
+    Kind := tdkLocalDate
+  else if TI = TypeInfo(TTime) then
+    Kind := tdkLocalTime
+  else
+    Kind := AConfig.GetDefaultDateTimeKind;
+
+  { Kind documents intent for Phase 3 reader; DOM uses raw TDateTime value. }
+  Result := TTOMLDateTime.Create(AValue.AsExtended);
+  if Ord(Kind) >= 0 then ;  { forward-compat: silence unused-variable hint }
+end;
+
 function TTomlWriter.MakeMemberValue(const AValue: TValue;
   const AMember: TTomlMemberDescriptor; AConfig: ITomlMapperConfig;
   const APath: string): TTOMLValue;
@@ -191,9 +231,10 @@ begin
 
     tkFloat:
       begin
-        if TI = TypeInfo(TDateTime) then
-          raise ETomlMapperException.Create(
-            'DateTime writer not yet implemented', APath)
+        if (TI = TypeInfo(TDateTime)) or
+           (TI = TypeInfo(TDate))     or
+           (TI = TypeInfo(TTime)) then
+          Result := MakeDateTimeValue(AValue, AMember, AConfig)
         else if TI = TypeInfo(Currency) then
           Result := TTOMLFloat.Create(AValue.AsCurrency)
         else

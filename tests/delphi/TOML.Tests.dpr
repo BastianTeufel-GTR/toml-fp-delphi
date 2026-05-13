@@ -38,7 +38,8 @@ uses
   TOML.Tests.Mapper.Writer.Integers in 'TOML.Tests.Mapper.Writer.Integers.pas',
   TOML.Tests.Mapper.Writer.BoolFloat in 'TOML.Tests.Mapper.Writer.BoolFloat.pas',
   TOML.Tests.Mapper.Writer.Strings in 'TOML.Tests.Mapper.Writer.Strings.pas',
-  TOML.Tests.Mapper.Writer.Enums in 'TOML.Tests.Mapper.Writer.Enums.pas';
+  TOML.Tests.Mapper.Writer.Enums in 'TOML.Tests.Mapper.Writer.Enums.pas',
+  TOML.Tests.Mapper.Writer.DateTime in 'TOML.Tests.Mapper.Writer.DateTime.pas';
 
 var
   Runner: ITestRunner;
