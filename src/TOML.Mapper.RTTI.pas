@@ -19,7 +19,9 @@ uses
   System.Classes,
   System.Character,
   System.Rtti,
-  TOML.Mapper.Types;
+  System.TypInfo,
+  TOML.Mapper.Types,
+  TOML.Mapper.Attributes;
 
 { ---- Case conversion ---- }
 
@@ -62,6 +64,38 @@ type
     /// <summary>Return all attributes of type T on an RTTI object. Returns empty array if none.</summary>
     class function FindAll<T: TCustomAttribute>(AObject: TRttiObject): TArray<T>; static;
   end;
+
+{ ---- Member enumeration ---- }
+
+type
+  /// <summary>Kind of underlying RTTI element for a descriptor.</summary>
+  TTomlMemberKind = (tmkField, tmkInstanceProperty, tmkIndexedProperty);
+
+  /// <summary>One member of an enumerated type, with its resolved TOML key.</summary>
+  TTomlMemberDescriptor = record
+    Kind: TTomlMemberKind;
+    Key: string;             { resolved TOML key after case + property override }
+    RawName: string;         { Pascal identifier, post-prefix-strip if applied }
+    RttiField: TRttiField;   { non-nil for tmkField }
+    RttiProp:  TRttiProperty;{ non-nil for tmkInstanceProperty }
+    Attributes: TArray<TCustomAttribute>;
+  end;
+
+  /// <summary>Filter / case options passed to EnumerateMembers.</summary>
+  TTomlEnumerationOptions = record
+    MembersSet:        TTomlMembersSet;
+    Visibility:        TTomlVisibility;
+    IgnoreFieldPrefix: Boolean;
+    MemberCase:        TTomlMemberCase;
+    CustomCase:        TCaseFunc;
+    IgnoreMembers:     TArray<string>;
+    class function Defaults: TTomlEnumerationOptions; static;
+  end;
+
+/// <summary>Enumerate the members of AType honoring AOptions and attribute overrides.</summary>
+function EnumerateMembers(ATypeInfo: PTypeInfo;
+                          const AOptions: TTomlEnumerationOptions)
+                          : TArray<TTomlMemberDescriptor>;
 
 implementation
 
@@ -202,6 +236,135 @@ begin
   for A in AObject.GetAttributes do
     if A is T then
       Result := Result + [T(A)];
+end;
+
+{ ---- Member enumeration ---- }
+
+class function TTomlEnumerationOptions.Defaults: TTomlEnumerationOptions;
+begin
+  Result.MembersSet        := tmsStandardProperties;
+  Result.Visibility        := [mvPublic, mvPublished];
+  Result.IgnoreFieldPrefix := True;
+  Result.MemberCase        := tmcSnake;
+  Result.CustomCase        := nil;
+  Result.IgnoreMembers     := nil;
+end;
+
+function VisibilityFromRtti(AVis: TMemberVisibility): TTomlVisibilityKind;
+begin
+  { TMemberVisibility and TTomlVisibilityKind share identical ordinal values,
+    so a direct cast is safe. Avoid bare enum names to prevent ambiguity. }
+  Result := TTomlVisibilityKind(Ord(AVis));
+end;
+
+function StripFieldPrefix(const AName: string; AEnabled: Boolean): string;
+begin
+  if AEnabled and (Length(AName) >= 2) and (AName[1] = 'F') and
+     Char(AName[2]).IsUpper then
+    Result := Copy(AName, 2, Length(AName) - 1)
+  else
+    Result := AName;
+end;
+
+function InIgnoreList(const AKey: string;
+                      const AList: TArray<string>): Boolean;
+var
+  S: string;
+begin
+  for S in AList do
+    if SameText(S, AKey) then Exit(True);
+  Result := False;
+end;
+
+function ComputeKey(const ARawName: string;
+                    const AAttrs: TArray<TCustomAttribute>;
+                    const AOptions: TTomlEnumerationOptions): string;
+var
+  Prop: TomlPropertyAttribute;
+begin
+  Prop := TTomlAttr.Find<TomlPropertyAttribute>(AAttrs);
+  if (Prop <> nil) and (Prop.Name <> '') then
+    Exit(Prop.Name);
+  Result := ApplyCase(ARawName, AOptions.MemberCase, AOptions.CustomCase);
+end;
+
+function EnumerateMembers(ATypeInfo: PTypeInfo;
+                          const AOptions: TTomlEnumerationOptions)
+                          : TArray<TTomlMemberDescriptor>;
+var
+  Ctx: TRttiContext;
+  RType: TRttiType;
+  Field: TRttiField;
+  Prop:  TRttiProperty;
+  Desc:  TTomlMemberDescriptor;
+  Raw:   string;
+begin
+  Result := nil;
+  Ctx := TRttiContext.Create;
+  try
+    RType := Ctx.GetType(ATypeInfo);
+    if RType = nil then Exit;
+
+    if AOptions.MembersSet in [tmsFields] then
+    begin
+      for Field in RType.GetFields do
+      begin
+        if not (VisibilityFromRtti(Field.Visibility) in AOptions.Visibility) then Continue;
+        if TTomlAttr.Find<TomlIgnoreAttribute>(Field) <> nil then Continue;
+        Raw := StripFieldPrefix(Field.Name, AOptions.IgnoreFieldPrefix);
+        Desc := Default(TTomlMemberDescriptor);
+        Desc.Kind       := tmkField;
+        Desc.RawName    := Raw;
+        Desc.RttiField  := Field;
+        Desc.Attributes := Field.GetAttributes;
+        Desc.Key        := ComputeKey(Raw, Desc.Attributes, AOptions);
+        if InIgnoreList(Desc.Key, AOptions.IgnoreMembers) then Continue;
+        Result := Result + [Desc];
+      end;
+    end;
+
+    if AOptions.MembersSet in [tmsProperties, tmsStandardProperties] then
+    begin
+      for Prop in RType.GetProperties do
+      begin
+        if not (VisibilityFromRtti(Prop.Visibility) in AOptions.Visibility) then Continue;
+        if TTomlAttr.Find<TomlIgnoreAttribute>(Prop) <> nil then Continue;
+        Raw := Prop.Name;
+        Desc := Default(TTomlMemberDescriptor);
+        Desc.Kind       := tmkInstanceProperty;
+        Desc.RawName    := Raw;
+        Desc.RttiProp   := Prop;
+        Desc.Attributes := Prop.GetAttributes;
+        Desc.Key        := ComputeKey(Raw, Desc.Attributes, AOptions);
+        if InIgnoreList(Desc.Key, AOptions.IgnoreMembers) then Continue;
+        Result := Result + [Desc];
+      end;
+    end;
+
+    { tmsStandardProperties: also include public/published fields that have
+      no matching published property. For Phase 1 the simplest interpretation
+      is "fields + properties union", deduping by Pascal name. }
+    if AOptions.MembersSet = tmsStandardProperties then
+    begin
+      for Field in RType.GetFields do
+      begin
+        if not (VisibilityFromRtti(Field.Visibility) in AOptions.Visibility) then Continue;
+        if TTomlAttr.Find<TomlIgnoreAttribute>(Field) <> nil then Continue;
+        if RType.GetProperty(Field.Name) <> nil then Continue;
+        Raw := StripFieldPrefix(Field.Name, AOptions.IgnoreFieldPrefix);
+        Desc := Default(TTomlMemberDescriptor);
+        Desc.Kind       := tmkField;
+        Desc.RawName    := Raw;
+        Desc.RttiField  := Field;
+        Desc.Attributes := Field.GetAttributes;
+        Desc.Key        := ComputeKey(Raw, Desc.Attributes, AOptions);
+        if InIgnoreList(Desc.Key, AOptions.IgnoreMembers) then Continue;
+        Result := Result + [Desc];
+      end;
+    end;
+  finally
+    Ctx.Free;
+  end;
 end;
 
 end.
