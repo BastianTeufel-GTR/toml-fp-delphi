@@ -69,6 +69,10 @@ type
     function MakeSetValue(const AValue: TValue;
                           const AMember: TTomlMemberDescriptor;
                           AConfig: ITomlMapperConfig): TTOMLValue;
+    /// <summary>Serialize a record-typed field as a TOML inline table.</summary>
+    function MakeRecordValue(const AValue: TValue;
+                             AConfig: ITomlMapperConfig;
+                             const APath: string): TTOMLValue;
     /// <summary>Recursively serialize a plain class-typed field as a TOML
     /// sub-table. Returns an empty table when AObject is nil.</summary>
     function MakeClassValue(AObject: TObject;
@@ -321,6 +325,9 @@ begin
     tkSet:
       Result := MakeSetValue(AValue, AMember, AConfig);
 
+    tkRecord:
+      Result := MakeRecordValue(AValue, AConfig, APath);
+
     tkClass:
       begin
         if AMember.RttiField <> nil then
@@ -408,6 +415,51 @@ begin
   Result := Arr;
   if AConfig = nil then ;  { forward-compat hook; suppress unused-parameter hint }
   if AMember.RawName = '' then ;  { suppress unused-parameter hint }
+end;
+
+function TTomlWriter.MakeRecordValue(const AValue: TValue;
+  AConfig: ITomlMapperConfig; const APath: string): TTOMLValue;
+var
+  Ctx:    TRttiContext;
+  RType:  TRttiType;
+  Field:  TRttiField;
+  Sub:    TTOMLTable;
+  FldVal: TValue;
+  Desc:   TTomlMemberDescriptor;
+  Opts:   TTomlEnumerationOptions;
+  Raw:    string;
+  Key:    string;
+begin
+  Ctx := TRttiContext.Create;
+  try
+    RType := Ctx.GetType(AValue.TypeInfo);
+    Sub   := TTOMLTable.Create({AInline=}True);
+    try
+      Opts := OptionsFromConfig(AConfig);
+      for Field in RType.GetFields do
+      begin
+        FldVal := Field.GetValue(AValue.GetReferenceToRawData);
+        Raw    := StripFieldPrefix(Field.Name, Opts.IgnoreFieldPrefix);
+        Key    := ComputeKey(Raw, Field.GetAttributes, Opts);
+
+        Desc := Default(TTomlMemberDescriptor);
+        Desc.RawName    := Raw;
+        Desc.Key        := Key;
+        Desc.RttiField  := Field;
+        Desc.RttiProp   := nil;
+        Desc.Attributes := Field.GetAttributes;
+
+        Sub.Add(Key,
+          MakeScalarValue(FldVal, Desc, AConfig, APath + '.' + Key));
+      end;
+    except
+      Sub.Free;
+      raise;
+    end;
+    Result := Sub;
+  finally
+    Ctx.Free;
+  end;
 end;
 
 function TTomlWriter.MakeClassValue(AObject: TObject;

@@ -54,6 +54,9 @@ function PascalToScreamingSnake(const AName: string): string;
 function ApplyCase(const AName: string; ACase: TTomlMemberCase;
                    const ACustom: TCaseFunc): string;
 
+/// <summary>Strip a leading 'F' if followed by an uppercase letter and prefix-stripping is enabled.</summary>
+function StripFieldPrefix(const AName: string; AEnabled: Boolean): string;
+
 { ---- Attribute lookup ---- }
 
 type
@@ -95,6 +98,12 @@ type
     IgnoreMembers:     TArray<string>;
     class function Defaults: TTomlEnumerationOptions; static;
   end;
+
+/// <summary>Compute the final TOML key from a raw Pascal identifier, applying [TomlProperty] override
+/// or the configured case strategy.</summary>
+function ComputeKey(const ARawName: string;
+                    const AAttrs: TArray<TCustomAttribute>;
+                    const AOptions: TTomlEnumerationOptions): string;
 
 /// <summary>Enumerate the members of AType honoring AOptions and attribute overrides.</summary>
 function EnumerateMembers(ATypeInfo: PTypeInfo;

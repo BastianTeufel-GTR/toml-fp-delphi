@@ -61,6 +61,9 @@ type
                              const AMember: TTomlMemberDescriptor;
                              AConfig: ITomlMapperConfig;
                              const APath: string): TValue;
+    function ReadRecordValue(AToml: TTOMLValue; ATarget: TRttiType;
+                             AConfig: ITomlMapperConfig;
+                             const APath: string): TValue;
     function ReadClassValue(AToml: TTOMLValue; ATarget: TRttiType;
                             const AMember: TTomlMemberDescriptor;
                             AConfig: ITomlMapperConfig; AInstance: TObject;
@@ -480,6 +483,9 @@ begin
 
     tkSet:
       Result := ReadSetValue(AToml, ATarget, AMember, APath);
+
+    tkRecord:
+      Result := ReadRecordValue(AToml, ATarget, AConfig, APath);
   else
     raise ETomlMapperException.Create(
       'Unsupported target kind for ' + AMember.RawName +
@@ -503,6 +509,48 @@ begin
     FAutoCreated[I].Free;
   FAutoCreated.Free;
   FAutoCreated := nil;
+end;
+
+function TTomlReader.ReadRecordValue(AToml: TTOMLValue; ATarget: TRttiType;
+  AConfig: ITomlMapperConfig; const APath: string): TValue;
+var
+  ChildTable: TTOMLTable;
+  Field:      TRttiField;
+  Sub:        TTOMLValue;
+  Raw:        string;
+  Key:        string;
+  Opts:       TTomlEnumerationOptions;
+  Buf:        Pointer;
+  RecVal:     TValue;
+  FldVal:     TValue;
+  Desc:       TTomlMemberDescriptor;
+begin
+  if not (AToml is TTOMLTable) then
+    raise ETomlMapperException.Create(
+      'Expected TOML table for record at ' + APath, APath);
+  ChildTable := TTOMLTable(AToml);
+  TValue.Make(nil, ATarget.Handle, RecVal);
+  Buf  := RecVal.GetReferenceToRawData;
+  Opts := OptionsFromConfig(AConfig);
+
+  for Field in ATarget.GetFields do
+  begin
+    Raw := StripFieldPrefix(Field.Name, Opts.IgnoreFieldPrefix);
+    Key := ComputeKey(Raw, Field.GetAttributes, Opts);
+    if not ChildTable.TryGetValue(Key, Sub) then Continue;
+
+    Desc := Default(TTomlMemberDescriptor);
+    Desc.RawName    := Raw;
+    Desc.Key        := Key;
+    Desc.RttiField  := Field;
+    Desc.RttiProp   := nil;
+    Desc.Attributes := Field.GetAttributes;
+
+    FldVal := ReadMemberValue(Sub, Field.FieldType, Desc, AConfig,
+                              APath + '.' + Key);
+    Field.SetValue(Buf, FldVal);
+  end;
+  Result := RecVal;
 end;
 
 function TTomlReader.ReadClassValue(AToml: TTOMLValue; ATarget: TRttiType;
