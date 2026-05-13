@@ -106,6 +106,7 @@
         <DCCReference Include="TOML.Tests.Mapper.Reader.ShapeConfig.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.Reader.RequiredKey.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.Reader.Rollback.pas"/>
+        <DCCReference Include="TOML.Tests.Mapper.RoundTrip.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

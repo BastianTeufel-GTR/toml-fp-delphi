@@ -56,7 +56,8 @@ uses
   TOML.Tests.Mapper.Reader.MemberAttrs in 'TOML.Tests.Mapper.Reader.MemberAttrs.pas',
   TOML.Tests.Mapper.Reader.ShapeConfig in 'TOML.Tests.Mapper.Reader.ShapeConfig.pas',
   TOML.Tests.Mapper.Reader.RequiredKey in 'TOML.Tests.Mapper.Reader.RequiredKey.pas',
-  TOML.Tests.Mapper.Reader.Rollback in 'TOML.Tests.Mapper.Reader.Rollback.pas';
+  TOML.Tests.Mapper.Reader.Rollback in 'TOML.Tests.Mapper.Reader.Rollback.pas',
+  TOML.Tests.Mapper.RoundTrip in 'TOML.Tests.Mapper.RoundTrip.pas';
 
 var
   Runner: ITestRunner;
