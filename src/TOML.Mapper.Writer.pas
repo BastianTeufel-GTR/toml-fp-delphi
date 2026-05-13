@@ -50,11 +50,22 @@ type
     function MakeDateTimeValue(const AValue: TValue;
                                const AMember: TTomlMemberDescriptor;
                                AConfig: ITomlMapperConfig): TTOMLValue;
-    /// <summary>Dispatch a member TValue to the appropriate TTOMLValue factory.</summary>
-    function MakeMemberValue(const AValue: TValue;
+    /// <summary>Dispatch a scalar TValue to the appropriate TTOMLValue factory.
+    /// Called recursively for array elements.</summary>
+    function MakeScalarValue(const AValue: TValue;
                              const AMember: TTomlMemberDescriptor;
                              AConfig: ITomlMapperConfig;
                              const APath: string): TTOMLValue;
+    /// <summary>Convert a dynamic-array TValue to a TTOMLArray by recursing
+    /// into MakeScalarValue for each element.</summary>
+    function MakeArrayValue(const AValue: TValue;
+                            const AMember: TTomlMemberDescriptor;
+                            AConfig: ITomlMapperConfig;
+                            const APath: string): TTOMLValue;
+    /// <summary>Convert a set TValue to a TTOMLArray of string element names.</summary>
+    function MakeSetValue(const AValue: TValue;
+                          const AMember: TTomlMemberDescriptor;
+                          AConfig: ITomlMapperConfig): TTOMLValue;
 
     /// <summary>Return True when AValue equals the zero/default for its kind.</summary>
     function IsDefaultValue(const AValue: TValue): Boolean;
@@ -77,6 +88,42 @@ type
   end;
 
 implementation
+
+{ ---------------------------------------------------------------------------
+  Unit-level helper: set-type utilities
+  TValue.AsOrdinal raises EInvalidCast for tkSet. We read raw bytes instead,
+  using SizeOfSet (System.TypInfo) to determine storage width.
+  --------------------------------------------------------------------------- }
+
+function TomlSetIsEmpty(ATI: PTypeInfo; ARaw: Pointer): Boolean;
+var
+  Sz: Integer;
+  P:  PByte;
+  I:  Integer;
+begin
+  Sz := SizeOfSet(ATI);
+  P  := PByte(ARaw);
+  Result := True;
+  for I := 0 to Sz - 1 do
+    if P[I] <> 0 then
+    begin
+      Result := False;
+      Break;
+    end;
+end;
+
+function TomlSetReadMask(ATI: PTypeInfo; ARaw: Pointer): Int64;
+var
+  Sz: Integer;
+  P:  PByte;
+  I:  Integer;
+begin
+  Sz     := SizeOfSet(ATI);
+  P      := PByte(ARaw);
+  Result := 0;
+  for I := 0 to Sz - 1 do
+    Result := Result or (Int64(P[I]) shl (I * 8));
+end;
 
 { TTomlWriter }
 
@@ -209,7 +256,7 @@ begin
   if Ord(Kind) >= 0 then ;  { forward-compat: silence unused-variable hint }
 end;
 
-function TTomlWriter.MakeMemberValue(const AValue: TValue;
+function TTomlWriter.MakeScalarValue(const AValue: TValue;
   const AMember: TTomlMemberDescriptor; AConfig: ITomlMapperConfig;
   const APath: string): TTOMLValue;
 var
@@ -249,11 +296,80 @@ begin
     tkWChar:
       Result := TTOMLString.Create(
         string(AValue.AsType<WideChar>), tssBasic);
+
+    tkDynArray:
+      Result := MakeArrayValue(AValue, AMember, AConfig, APath);
+
+    tkSet:
+      Result := MakeSetValue(AValue, AMember, AConfig);
   else
     raise ETomlMapperException.Create(
       'Unsupported member kind for ' + AMember.RawName +
       ' (' + IntToStr(Ord(AValue.Kind)) + ')', APath);
   end;
+end;
+
+function TTomlWriter.MakeArrayValue(const AValue: TValue;
+  const AMember: TTomlMemberDescriptor; AConfig: ITomlMapperConfig;
+  const APath: string): TTOMLValue;
+var
+  Arr:      TTOMLArray;
+  I:        Integer;
+  Elt:      TValue;
+  EltValue: TTOMLValue;
+begin
+  Arr := TTOMLArray.Create;
+  try
+    for I := 0 to AValue.GetArrayLength - 1 do
+    begin
+      Elt      := AValue.GetArrayElement(I);
+      EltValue := MakeScalarValue(Elt, AMember, AConfig,
+                                  APath + '[' + IntToStr(I) + ']');
+      Arr.Add(EltValue);
+    end;
+  except
+    Arr.Free;
+    raise;
+  end;
+  Result := Arr;
+end;
+
+function TTomlWriter.MakeSetValue(const AValue: TValue;
+  const AMember: TTomlMemberDescriptor;
+  AConfig: ITomlMapperConfig): TTOMLValue;
+var
+  Arr:     TTOMLArray;
+  TypInf:  PTypeInfo;
+  TD:      PTypeData;
+  EnumTI:  PTypeInfo;
+  Mask:    Int64;
+  MaxBit:  Integer;
+  I:       Integer;
+  Name:    string;
+  RawPtr:  Pointer;
+begin
+  { TValue.AsOrdinal is not valid for tkSet; read raw bytes into a 64-bit mask. }
+  Arr := TTOMLArray.Create;
+  try
+    TypInf  := AValue.TypeInfo;
+    TD      := GetTypeData(TypInf);
+    EnumTI  := TD^.CompType^;
+    RawPtr  := AValue.GetReferenceToRawData;
+    Mask    := TomlSetReadMask(TypInf, RawPtr);
+    MaxBit  := SizeOfSet(TypInf) * 8 - 1;
+    for I := 0 to MaxBit do
+      if (Mask and (Int64(1) shl I)) <> 0 then
+      begin
+        Name := GetEnumName(EnumTI, I);
+        Arr.Add(TTOMLString.Create(Name, tssBasic));
+      end;
+  except
+    Arr.Free;
+    raise;
+  end;
+  Result := Arr;
+  if AConfig = nil then ;  { forward-compat hook; suppress unused-parameter hint }
+  if AMember.RawName = '' then ;  { suppress unused-parameter hint }
 end;
 
 function TTomlWriter.IsDefaultValue(const AValue: TValue): Boolean;
@@ -275,7 +391,11 @@ begin
       Result := AValue.AsString = '';
     tkClass:      Result := AValue.AsObject = nil;
     tkDynArray:   Result := AValue.GetArrayLength = 0;
-    tkSet:        Result := AValue.AsOrdinal = 0;
+    tkSet:
+      begin
+        { TValue.AsOrdinal is not valid for tkSet; use SizeOfSet + raw bytes. }
+        Result := TomlSetIsEmpty(TI, AValue.GetReferenceToRawData);
+      end;
   else
     Result := False;
   end;
@@ -340,7 +460,7 @@ begin
 
       if not ShouldInclude(Member, V, AConfig) then Continue;
 
-      Value := MakeMemberValue(V, Member, AConfig, Member.Key);
+      Value := MakeScalarValue(V, Member, AConfig, Member.Key);
       Result.Add(Member.Key, Value);
     end;
   except

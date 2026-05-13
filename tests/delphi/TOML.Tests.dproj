@@ -89,6 +89,7 @@
         <DCCReference Include="TOML.Tests.Mapper.Writer.Strings.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.Writer.Enums.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.Writer.DateTime.pas"/>
+        <DCCReference Include="TOML.Tests.Mapper.Writer.Arrays.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>
