@@ -33,6 +33,8 @@ type
                               const APath: string): TValue;
     function ReadFloatValue(AToml: TTOMLValue; ATarget: TRttiType;
                             const APath: string): TValue;
+    function ReadStringValue(AToml: TTOMLValue; ATarget: TRttiType;
+                             const APath: string): TValue;
     function ReadMemberValue(AToml: TTOMLValue;
                              ATarget: TRttiType;
                              const AMember: TTomlMemberDescriptor;
@@ -187,6 +189,43 @@ begin
     'Unsupported float target type ' + ATarget.Name, APath);
 end;
 
+function TTomlReader.ReadStringValue(AToml: TTOMLValue; ATarget: TRttiType;
+  const APath: string): TValue;
+var
+  S: string;
+  TI: PTypeInfo;
+begin
+  if not (AToml is TTOMLString) then
+    raise ETomlMapperException.Create(
+      'Expected TOML string at ' + APath, APath);
+  S := TTOMLString(AToml).Value;
+  TI := ATarget.Handle;
+  if (TI = TypeInfo(string)) or (TI = TypeInfo(UnicodeString)) then
+    Exit(TValue.From<string>(S));
+  if TI = TypeInfo(AnsiString) then
+    Exit(TValue.From<AnsiString>(AnsiString(S)));
+  if TI = TypeInfo(UTF8String) then
+    Exit(TValue.From<UTF8String>(UTF8String(S)));
+  if TI = TypeInfo(WideString) then
+    Exit(TValue.From<WideString>(WideString(S)));
+  if TI = TypeInfo(Char) then
+  begin
+    if Length(S) <> 1 then
+      raise ETomlMapperException.Create(
+        'Expected single-character string for Char', APath);
+    Exit(TValue.From<Char>(S[1]));
+  end;
+  if TI = TypeInfo(WideChar) then
+  begin
+    if Length(S) <> 1 then
+      raise ETomlMapperException.Create(
+        'Expected single-character string for WideChar', APath);
+    Exit(TValue.From<WideChar>(S[1]));
+  end;
+  raise ETomlMapperException.Create(
+    'Unsupported string target type ' + ATarget.Name, APath);
+end;
+
 function TTomlReader.ReadMemberValue(AToml: TTOMLValue; ATarget: TRttiType;
   const AMember: TTomlMemberDescriptor; AConfig: ITomlMapperConfig;
   const APath: string): TValue;
@@ -211,6 +250,9 @@ begin
 
     tkFloat:
       Result := ReadFloatValue(AToml, ATarget, APath);
+
+    tkUString, tkLString, tkWString, tkString, tkChar, tkWChar:
+      Result := ReadStringValue(AToml, ATarget, APath);
   else
     raise ETomlMapperException.Create(
       'Unsupported target kind for ' + AMember.RawName +

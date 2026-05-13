@@ -98,6 +98,7 @@
         <DCCReference Include="TOML.Tests.Mapper.Reader.Facade.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.Reader.Integers.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.Reader.BoolFloat.pas"/>
+        <DCCReference Include="TOML.Tests.Mapper.Reader.Strings.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>
