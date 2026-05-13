@@ -34,6 +34,10 @@ type
     /// Raises ETomlMapperException if a UInt64 exceeds Int64.MaxValue.</summary>
     function MakeIntegerValue(const AValue: TValue;
                               const APath: string): TTOMLValue;
+    /// <summary>Build a TTOMLString from a string TValue, respecting any
+    /// [TomlMultiline] attribute on the member descriptor.</summary>
+    function MakeStringValue(const AValue: TValue;
+                             const AMember: TTomlMemberDescriptor): TTOMLValue;
     /// <summary>Dispatch a member TValue to the appropriate TTOMLValue factory.</summary>
     function MakeMemberValue(const AValue: TValue;
                              const AMember: TTomlMemberDescriptor;
@@ -103,6 +107,29 @@ begin
   end;
 end;
 
+function TTomlWriter.MakeStringValue(const AValue: TValue;
+  const AMember: TTomlMemberDescriptor): TTOMLValue;
+var
+  Attr:  TomlMultilineAttribute;
+  Style: TTOMLStringStyle;
+  S:     string;
+begin
+  S    := AValue.AsString;
+  Attr := TTomlAttr.Find<TomlMultilineAttribute>(AMember.Attributes);
+  if Attr <> nil then
+  begin
+    case Attr.Style of
+      tmsBasic:   Style := tssMultilineBasic;
+      tmsLiteral: Style := tssLiteral;
+    else
+      Style := tssBasic;
+    end;
+  end
+  else
+    Style := tssBasic;
+  Result := TTOMLString.Create(S, Style);
+end;
+
 function TTomlWriter.MakeMemberValue(const AValue: TValue;
   const AMember: TTomlMemberDescriptor; AConfig: ITomlMapperConfig;
   const APath: string): TTOMLValue;
@@ -135,6 +162,15 @@ begin
         else
           Result := TTOMLFloat.Create(AValue.AsExtended);
       end;
+
+    tkUString, tkLString, tkWString, tkString:
+      Result := MakeStringValue(AValue, AMember);
+
+    tkChar:
+      Result := TTOMLString.Create(AValue.AsString, tssBasic);
+    tkWChar:
+      Result := TTOMLString.Create(
+        string(AValue.AsType<WideChar>), tssBasic);
   else
     raise ETomlMapperException.Create(
       'Unsupported member kind for ' + AMember.RawName +
