@@ -25,6 +25,7 @@ type
   TTomlReader = class
   strict private
     function OptionsFromConfig(AConfig: ITomlMapperConfig): TTomlEnumerationOptions;
+    function MemberIsRequired(const AMember: TTomlMemberDescriptor): Boolean;
     function MemberType(const AMember: TTomlMemberDescriptor): TRttiType;
     procedure SetMemberValue(const AMember: TTomlMemberDescriptor;
                              AInstance: TObject; const AValue: TValue);
@@ -75,6 +76,15 @@ begin
   Result.MemberCase        := AConfig.GetMemberCase;
   Result.CustomCase        := AConfig.GetMemberCustomCase;
   Result.IgnoreMembers     := AConfig.GetIgnoreMembers;
+end;
+
+function TTomlReader.MemberIsRequired(
+  const AMember: TTomlMemberDescriptor): Boolean;
+var
+  Attr: TomlIncludeAttribute;
+begin
+  Attr := TTomlAttr.Find<TomlIncludeAttribute>(AMember.Attributes);
+  Result := (Attr <> nil) and (Attr.Mode = timAlways);
 end;
 
 function TTomlReader.MemberType(
@@ -508,7 +518,13 @@ begin
   for Member in Members do
   begin
     if not ATable.TryGetValue(Member.Key, Toml) then
+    begin
+      if MemberIsRequired(Member) then
+        raise ETomlMapperException.Create(
+          'Required TOML key "' + Member.Key + '" missing',
+          Member.Key);
       Continue;
+    end;
     Target := MemberType(Member);
     Value  := ReadMemberValue(Toml, Target, Member, AConfig, Member.Key);
     SetMemberValue(Member, AObject, Value);
