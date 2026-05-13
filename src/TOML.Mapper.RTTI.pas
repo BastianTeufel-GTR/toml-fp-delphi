@@ -101,6 +101,24 @@ function EnumerateMembers(ATypeInfo: PTypeInfo;
                           const AOptions: TTomlEnumerationOptions)
                           : TArray<TTomlMemberDescriptor>;
 
+{ ---- Container-kind detection ---- }
+
+type
+  /// <summary>Classifies a generic collection type for nested TOML mapping.</summary>
+  TTomlContainerKind = (
+    tckPlainClass,
+    tckObjectList,
+    tckList,
+    tckDictionary,
+    tckObjectDictionary
+  );
+
+/// <summary>Return the container kind for a given RTTI type, or tckPlainClass for nil / plain classes.</summary>
+function ClassContainerKind(AType: TRttiType): TTomlContainerKind;
+
+/// <summary>Return True when the member carries a [TomlInline] attribute.</summary>
+function IsTomlInlineRequested(const AMember: TTomlMemberDescriptor): Boolean;
+
 { ---- RTTI cache ---- }
 
 type
@@ -509,6 +527,26 @@ function TTomlRttiCache.Stats: TTomlRttiCacheStats;
 begin
   Result.Hits   := TInterlocked.Read(FHits);
   Result.Misses := TInterlocked.Read(FMisses);
+end;
+
+{ ---- Container-kind detection ---- }
+
+function ClassContainerKind(AType: TRttiType): TTomlContainerKind;
+var
+  N: string;
+begin
+  if AType = nil then Exit(tckPlainClass);
+  N := AType.Name;
+  if N.StartsWith('TObjectList<')       then Exit(tckObjectList);
+  if N.StartsWith('TList<')             then Exit(tckList);
+  if N.StartsWith('TObjectDictionary<') then Exit(tckObjectDictionary);
+  if N.StartsWith('TDictionary<')       then Exit(tckDictionary);
+  Result := tckPlainClass;
+end;
+
+function IsTomlInlineRequested(const AMember: TTomlMemberDescriptor): Boolean;
+begin
+  Result := TTomlAttr.Find<TomlInlineAttribute>(AMember.Attributes) <> nil;
 end;
 
 end.
