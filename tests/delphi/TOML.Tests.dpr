@@ -18,6 +18,7 @@ uses
   TOML.Parser in '..\..\src\TOML.Parser.pas',
   TOML.Serializer in '..\..\src\TOML.Serializer.pas',
   TOML.Mapper.Types in '..\..\src\TOML.Mapper.Types.pas',
+  TOML.Mapper.Attributes in '..\..\src\TOML.Mapper.Attributes.pas',
   TOML.Tests.NestedKeys in 'TOML.Tests.NestedKeys.pas',
   TOML.Tests.Comments in 'TOML.Tests.Comments.pas',
   TOML.Tests.MultilineStrings in 'TOML.Tests.MultilineStrings.pas',
