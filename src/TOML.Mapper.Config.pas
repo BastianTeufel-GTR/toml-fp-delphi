@@ -60,7 +60,9 @@ type
     function SetVisibility(AValue: TTomlVisibility): ITomlMapperConfig;
     /// <summary>When True the mapper strips a leading 'F' from field names.</summary>
     function SetIgnoreFieldPrefix(AValue: Boolean): ITomlMapperConfig;
-    /// <summary>Replaces the ignored-member list with AList.</summary>
+    /// <summary>Replace the ignored-member list. Names are matched against the
+    ///   computed TOML key (after case conversion), NOT the Pascal identifier.
+    ///   E.g. with MemberCase = tmcSnake, pass 'user_name' to ignore UserName.</summary>
     function SetIgnoreMembers(const AList: TArray<string>): ITomlMapperConfig;
     /// <summary>Appends AList to the existing ignored-member list.</summary>
     function AddIgnoreMembers(const AList: TArray<string>): ITomlMapperConfig;
@@ -82,7 +84,9 @@ type
     { write shape }
     /// <summary>Sets when a member value is included in the TOML output.</summary>
     function SetDefaultIncludeMode(AValue: TTomlIncludeMode): ITomlMapperConfig;
-    /// <summary>Array/table cardinality threshold below which inline style is used. 0 = never inline.</summary>
+    /// <summary>Tables with <= N scalar leaves are emitted inline ({a=1,b=2}).
+    ///   0 disables inline-emission entirely. Phase 2 honors this setting; the
+    ///   default is 0.</summary>
     function SetInlineThreshold(AValue: Integer): ITomlMapperConfig;
     /// <summary>When True attribute-sourced comments are emitted.</summary>
     function SetEmitComments(AValue: Boolean): ITomlMapperConfig;
@@ -185,6 +189,9 @@ type
     function SetMembersSet(AValue: TTomlMembersSet): ITomlMapperConfig;
     function SetVisibility(AValue: TTomlVisibility): ITomlMapperConfig;
     function SetIgnoreFieldPrefix(AValue: Boolean): ITomlMapperConfig;
+    /// <summary>Replace the ignored-member list. Names are matched against the
+    ///   computed TOML key (after case conversion), NOT the Pascal identifier.
+    ///   E.g. with MemberCase = tmcSnake, pass 'user_name' to ignore UserName.</summary>
     function SetIgnoreMembers(const AList: TArray<string>): ITomlMapperConfig;
     function AddIgnoreMembers(const AList: TArray<string>): ITomlMapperConfig;
     function SetMemberCase(AValue: TTomlMemberCase): ITomlMapperConfig;
@@ -193,6 +200,9 @@ type
     function SetDefaultDateTimeKind(AValue: TTomlDateTimeKind): ITomlMapperConfig;
     function SetUseUTCDate(AValue: Boolean): ITomlMapperConfig;
     function SetDefaultIncludeMode(AValue: TTomlIncludeMode): ITomlMapperConfig;
+    /// <summary>Tables with <= N scalar leaves are emitted inline ({a=1,b=2}).
+    ///   0 disables inline-emission entirely. Phase 2 honors this setting; the
+    ///   default is 0.</summary>
     function SetInlineThreshold(AValue: Integer): ITomlMapperConfig;
     function SetEmitComments(AValue: Boolean): ITomlMapperConfig;
     function SetPrettyPrint(AValue: Boolean): ITomlMapperConfig;

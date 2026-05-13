@@ -29,6 +29,8 @@ type
     [Test]
     procedure CreateWithNilInner_DoesNotAppend;
     [Test]
+    procedure CreateWithInner_ExposesInnerExceptionProperty;
+    [Test]
     procedure JoinPath_EmptyParent_ReturnsMember;
     [Test]
     procedure JoinPath_NonEmptyParent_JoinsWithDot;
@@ -82,6 +84,24 @@ begin
     Assert.AreEqual('a.b', E.Path);
   finally
     E.Free;
+  end;
+end;
+
+procedure TTomlMapperExceptionTests.CreateWithInner_ExposesInnerExceptionProperty;
+var
+  Inner: Exception;
+  Outer: ETomlMapperException;
+begin
+  Inner := EConvertError.Create('not a number');
+  try
+    Outer := ETomlMapperException.Create('coerce failed', 'cfg.port', Inner);
+    try
+      Assert.AreSame(Inner, Outer.InnerException);
+    finally
+      Outer.Free;
+    end;
+  finally
+    Inner.Free;
   end;
 end;
 

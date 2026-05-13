@@ -68,11 +68,13 @@ type
   ETomlMapperException = class(Exception)
   private
     FPath: string;
+    FInnerException: Exception;
   public
     constructor Create(const AMessage, APath: string); overload;
     constructor Create(const AMessage, APath: string;
                        AInnerException: Exception); overload;
     property Path: string read FPath;
+    property InnerException: Exception read FInnerException;
   end;
 
   /// <summary>One captured non-fatal mapping error in collect-mode.</summary>
@@ -129,6 +131,7 @@ constructor ETomlMapperException.Create(const AMessage, APath: string;
 begin
   inherited Create(AMessage);
   FPath := APath;
+  FInnerException := AInnerException;
   if AInnerException <> nil then
     Self.Message := Self.Message + ' (inner: ' + AInnerException.ClassName +
                     ': ' + AInnerException.Message + ')';

@@ -170,7 +170,9 @@ type
     property Key: string read FKey;
   end;
 
+  /// <summary>Mark a method as the deserialization setter for a TOML key.</summary>
   TomlSetterAttribute = class(TCustomAttribute);
+  /// <summary>Mark a method as the serialization getter for a TOML key.</summary>
   TomlGetterAttribute = class(TCustomAttribute);
 
   { ---- Custom (de)serialization hooks ---- }

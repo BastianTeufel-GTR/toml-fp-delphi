@@ -455,7 +455,7 @@ begin
   Buf[4] := Cardinal(NativeUInt(PPointer(@AOptions.CustomCase)^) and $FFFFFFFF);
   Buf[5] := 0;
   for S in AOptions.IgnoreMembers do
-    Buf[5] := Buf[5] xor Cardinal(THashBobJenkins.GetHashValue(S));
+    Buf[5] := Buf[5] * 31 + Cardinal(THashBobJenkins.GetHashValue(S));
   Buf[6] := 0;
   Buf[7] := 0;
   Result := Cardinal(THashBobJenkins.GetHashValue(Buf, SizeOf(Buf), 0));

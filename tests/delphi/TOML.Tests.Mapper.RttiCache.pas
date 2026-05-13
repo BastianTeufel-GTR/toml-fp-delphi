@@ -29,6 +29,7 @@ type
     [Test] procedure InvalidateAll_ForcesMiss;
     [Test] procedure Stats_HitsAndMissesCounted;
     [Test] procedure SameCustomCase_AcrossCallScopes_Hits;
+    [Test] procedure DifferentIgnoreMemberOrder_Misses;
   end;
 
 implementation
@@ -186,6 +187,28 @@ begin
 
     Assert.AreEqual<Int64>(Before.Hits + 1, Cache.Stats.Hits,
       'Identical CustomCase reference must produce the same fingerprint across call scopes');
+  finally
+    Cache.Free;
+  end;
+end;
+
+procedure TRttiCacheTests.DifferentIgnoreMemberOrder_Misses;
+var
+  Cache: TTomlRttiCache;
+  OptsA, OptsB: TTomlEnumerationOptions;
+  Before: TTomlRttiCacheStats;
+begin
+  Cache := TTomlRttiCache.Create;
+  try
+    OptsA := TTomlEnumerationOptions.Defaults;
+    OptsA.IgnoreMembers := ['a', 'b'];
+    OptsB := TTomlEnumerationOptions.Defaults;
+    OptsB.IgnoreMembers := ['b', 'a'];
+    Cache.GetMembers(TypeInfo(TCacheSample), OptsA);
+    Before := Cache.Stats;
+    Cache.GetMembers(TypeInfo(TCacheSample), OptsB);
+    Assert.AreEqual<Int64>(Before.Misses + 1, Cache.Stats.Misses,
+      'Order of IgnoreMembers must contribute to the fingerprint');
   finally
     Cache.Free;
   end;
