@@ -39,6 +39,16 @@ type
                              const AMember: TTomlMemberDescriptor;
                              AConfig: ITomlMapperConfig;
                              const APath: string): TTOMLValue;
+
+    /// <summary>Return True when AValue equals the zero/default for its kind.</summary>
+    function IsDefaultValue(const AValue: TValue): Boolean;
+    /// <summary>Return True when AValue is an empty string, nil object, or empty array.</summary>
+    function IsEmptyValue(const AValue: TValue): Boolean;
+    /// <summary>Apply the include-mode gate for one member; returns True when the
+    /// member should be written to the output table.</summary>
+    function ShouldInclude(const AMember: TTomlMemberDescriptor;
+                           const AValue: TValue;
+                           AConfig: ITomlMapperConfig): Boolean;
   public
     /// <summary>Build a TOML table from the public fields/properties of AObject.</summary>
     /// <param name="AObject">The instance to walk; must not be nil.</param>
@@ -96,14 +106,99 @@ end;
 function TTomlWriter.MakeMemberValue(const AValue: TValue;
   const AMember: TTomlMemberDescriptor; AConfig: ITomlMapperConfig;
   const APath: string): TTOMLValue;
+var
+  TI: PTypeInfo;
 begin
+  TI := AValue.TypeInfo;
   case AValue.Kind of
     tkInteger, tkInt64:
       Result := MakeIntegerValue(AValue, APath);
+
+    tkEnumeration:
+      begin
+        if (TI = TypeInfo(Boolean)) or (TI = TypeInfo(ByteBool)) or
+           (TI = TypeInfo(WordBool)) or (TI = TypeInfo(LongBool)) then
+          Result := TTOMLBoolean.Create(AValue.AsBoolean)
+        else
+          raise ETomlMapperException.Create(
+            'Enum scalar writer not yet implemented for ' +
+            string(TI^.Name), APath);
+      end;
+
+    tkFloat:
+      begin
+        if TI = TypeInfo(TDateTime) then
+          raise ETomlMapperException.Create(
+            'DateTime writer not yet implemented', APath)
+        else if TI = TypeInfo(Currency) then
+          Result := TTOMLFloat.Create(AValue.AsCurrency)
+        else
+          Result := TTOMLFloat.Create(AValue.AsExtended);
+      end;
   else
     raise ETomlMapperException.Create(
       'Unsupported member kind for ' + AMember.RawName +
       ' (' + IntToStr(Ord(AValue.Kind)) + ')', APath);
+  end;
+end;
+
+function TTomlWriter.IsDefaultValue(const AValue: TValue): Boolean;
+var
+  TI: PTypeInfo;
+begin
+  TI := AValue.TypeInfo;
+  case AValue.Kind of
+    tkInteger:    Result := AValue.AsOrdinal = 0;
+    tkInt64:      Result := AValue.AsInt64 = 0;
+    tkFloat:      Result := AValue.AsExtended = 0;
+    tkEnumeration:
+      if (TI = TypeInfo(Boolean)) or (TI = TypeInfo(ByteBool)) or
+         (TI = TypeInfo(WordBool)) or (TI = TypeInfo(LongBool)) then
+        Result := not AValue.AsBoolean
+      else
+        Result := AValue.AsOrdinal = 0;
+    tkUString, tkLString, tkWString, tkString, tkChar, tkWChar:
+      Result := AValue.AsString = '';
+    tkClass:      Result := AValue.AsObject = nil;
+    tkDynArray:   Result := AValue.GetArrayLength = 0;
+    tkSet:        Result := AValue.AsOrdinal = 0;
+  else
+    Result := False;
+  end;
+end;
+
+function TTomlWriter.IsEmptyValue(const AValue: TValue): Boolean;
+begin
+  case AValue.Kind of
+    tkUString, tkLString, tkWString, tkString:
+      Result := AValue.AsString = '';
+    tkDynArray:
+      Result := AValue.GetArrayLength = 0;
+    tkClass:
+      Result := AValue.AsObject = nil;
+  else
+    Result := False;
+  end;
+end;
+
+function TTomlWriter.ShouldInclude(const AMember: TTomlMemberDescriptor;
+  const AValue: TValue; AConfig: ITomlMapperConfig): Boolean;
+var
+  Mode: TTomlIncludeMode;
+  Attr: TomlIncludeAttribute;
+begin
+  Attr := TTomlAttr.Find<TomlIncludeAttribute>(AMember.Attributes);
+  if Attr <> nil then
+    Mode := Attr.Mode
+  else
+    Mode := AConfig.GetDefaultIncludeMode;
+
+  case Mode of
+    timAlways:     Result := True;
+    timNotDefault: Result := not IsDefaultValue(AValue);
+    timNotEmpty:   Result := not IsEmptyValue(AValue);
+  else
+    Result := True;
   end;
 end;
 
@@ -128,6 +223,9 @@ begin
         V := Member.RttiField.GetValue(AObject)
       else
         V := Member.RttiProp.GetValue(AObject);
+
+      if not ShouldInclude(Member, V, AConfig) then Continue;
+
       Value := MakeMemberValue(V, Member, AConfig, Member.Key);
       Result.Add(Member.Key, Value);
     end;

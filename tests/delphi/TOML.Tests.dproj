@@ -85,6 +85,7 @@
         <DCCReference Include="TOML.Tests.Mapper.RttiCache.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.Writer.Facade.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.Writer.Integers.pas"/>
+        <DCCReference Include="TOML.Tests.Mapper.Writer.BoolFloat.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

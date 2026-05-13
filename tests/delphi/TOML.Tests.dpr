@@ -35,7 +35,8 @@ uses
   TOML.Tests.Mapper.Config in 'TOML.Tests.Mapper.Config.pas',
   TOML.Tests.Mapper.RttiCache in 'TOML.Tests.Mapper.RttiCache.pas',
   TOML.Tests.Mapper.Writer.Facade in 'TOML.Tests.Mapper.Writer.Facade.pas',
-  TOML.Tests.Mapper.Writer.Integers in 'TOML.Tests.Mapper.Writer.Integers.pas';
+  TOML.Tests.Mapper.Writer.Integers in 'TOML.Tests.Mapper.Writer.Integers.pas',
+  TOML.Tests.Mapper.Writer.BoolFloat in 'TOML.Tests.Mapper.Writer.BoolFloat.pas';
 
 var
   Runner: ITestRunner;
