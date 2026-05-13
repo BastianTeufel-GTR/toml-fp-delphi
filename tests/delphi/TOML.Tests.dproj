@@ -70,11 +70,13 @@
         <DCCReference Include="..\..\src\TOML.Serializer.pas"/>
         <DCCReference Include="..\..\src\TOML.Mapper.Types.pas"/>
         <DCCReference Include="..\..\src\TOML.Mapper.Attributes.pas"/>
+        <DCCReference Include="..\..\src\TOML.Mapper.RTTI.pas"/>
         <DCCReference Include="TOML.Tests.NestedKeys.pas"/>
         <DCCReference Include="TOML.Tests.MultilineStrings.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.Exceptions.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.Errors.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.Attributes.pas"/>
+        <DCCReference Include="TOML.Tests.Mapper.CaseConversion.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>
