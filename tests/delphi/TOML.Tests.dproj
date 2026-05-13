@@ -79,6 +79,7 @@
         <DCCReference Include="TOML.Tests.Mapper.Attributes.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.CaseConversion.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.MemberEnumeration.pas"/>
+        <DCCReference Include="TOML.Tests.Mapper.Config.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

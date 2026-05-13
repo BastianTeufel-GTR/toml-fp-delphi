@@ -29,7 +29,8 @@ uses
   TOML.Tests.Mapper.Errors in 'TOML.Tests.Mapper.Errors.pas',
   TOML.Tests.Mapper.Attributes in 'TOML.Tests.Mapper.Attributes.pas',
   TOML.Tests.Mapper.CaseConversion in 'TOML.Tests.Mapper.CaseConversion.pas',
-  TOML.Tests.Mapper.MemberEnumeration in 'TOML.Tests.Mapper.MemberEnumeration.pas';
+  TOML.Tests.Mapper.MemberEnumeration in 'TOML.Tests.Mapper.MemberEnumeration.pas',
+  TOML.Tests.Mapper.Config in 'TOML.Tests.Mapper.Config.pas';
 
 var
   Runner: ITestRunner;
