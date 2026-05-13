@@ -28,6 +28,9 @@ type
   /// reader and with future writer calls.</summary>
   TTomlWriter = class
   strict private
+    /// <summary>Cache shared across recursive WriteObject calls so that the
+    /// same RTTI metadata is reused for nested class serialization.</summary>
+    FCache: TTomlRttiCache;
     /// <summary>Build enumeration options from the supplied config interface.</summary>
     function OptionsFromConfig(AConfig: ITomlMapperConfig): TTomlEnumerationOptions;
     /// <summary>Convert a TValue holding any integer kind to a TTOMLInteger.
@@ -66,7 +69,12 @@ type
     function MakeSetValue(const AValue: TValue;
                           const AMember: TTomlMemberDescriptor;
                           AConfig: ITomlMapperConfig): TTOMLValue;
-
+    /// <summary>Recursively serialize a plain class-typed field as a TOML
+    /// sub-table. Returns an empty table when AObject is nil.</summary>
+    function MakeClassValue(AObject: TObject;
+                            const AMember: TTomlMemberDescriptor;
+                            AConfig: ITomlMapperConfig;
+                            const APath: string): TTOMLValue;
     /// <summary>Return True when AValue equals the zero/default for its kind.</summary>
     function IsDefaultValue(const AValue: TValue): Boolean;
     /// <summary>Return True when AValue is an empty string, nil object, or empty array.</summary>
@@ -268,7 +276,8 @@ function TTomlWriter.MakeScalarValue(const AValue: TValue;
   const AMember: TTomlMemberDescriptor; AConfig: ITomlMapperConfig;
   const APath: string): TTOMLValue;
 var
-  TI: PTypeInfo;
+  TI:         PTypeInfo;
+  MemberType: TRttiType;
 begin
   TI := AValue.TypeInfo;
   case AValue.Kind of
@@ -310,6 +319,22 @@ begin
 
     tkSet:
       Result := MakeSetValue(AValue, AMember, AConfig);
+
+    tkClass:
+      begin
+        if AMember.RttiField <> nil then
+          MemberType := AMember.RttiField.FieldType
+        else
+          MemberType := AMember.RttiProp.PropertyType;
+        case ClassContainerKind(MemberType) of
+          tckPlainClass:
+            Result := MakeClassValue(AValue.AsObject, AMember, AConfig, APath);
+        else
+          raise ETomlMapperException.Create(
+            'Container class kind not yet supported (Task 2): ' +
+            AMember.RawName, APath);
+        end;
+      end;
   else
     raise ETomlMapperException.Create(
       'Unsupported member kind for ' + AMember.RawName +
@@ -382,6 +407,23 @@ begin
   Result := Arr;
   if AConfig = nil then ;  { forward-compat hook; suppress unused-parameter hint }
   if AMember.RawName = '' then ;  { suppress unused-parameter hint }
+end;
+
+function TTomlWriter.MakeClassValue(AObject: TObject;
+  const AMember: TTomlMemberDescriptor; AConfig: ITomlMapperConfig;
+  const APath: string): TTOMLValue;
+var
+  Sub: TTOMLTable;
+begin
+  if AObject = nil then
+  begin
+    Sub := TTOMLTable.Create;
+    Exit(Sub);
+  end;
+  Sub := WriteObject(AObject, AConfig, FCache);
+  Result := Sub;
+  if APath = '' then ;
+  if AMember.RawName = '' then ;
 end;
 
 function TTomlWriter.IsDefaultValue(const AValue: TValue): Boolean;
@@ -481,15 +523,19 @@ end;
 function TTomlWriter.WriteObject(AObject: TObject;
   AConfig: ITomlMapperConfig; ACache: TTomlRttiCache): TTOMLTable;
 var
-  Opts:    TTomlEnumerationOptions;
-  Members: TArray<TTomlMemberDescriptor>;
-  Member:  TTomlMemberDescriptor;
-  V:       TValue;
-  Value:   TTOMLValue;
+  Opts:      TTomlEnumerationOptions;
+  Members:   TArray<TTomlMemberDescriptor>;
+  Member:    TTomlMemberDescriptor;
+  V:         TValue;
+  Value:     TTOMLValue;
+  PrevCache: TTomlRttiCache;
 begin
   if AObject = nil then
     raise ETomlMapperException.Create('ObjectToToml: AObject is nil', '');
-  Result := TTOMLTable.Create;
+
+  PrevCache := FCache;
+  FCache    := ACache;
+  Result    := TTOMLTable.Create;
   try
     Opts    := OptionsFromConfig(AConfig);
     Members := ACache.GetMembers(AObject.ClassInfo, Opts);
@@ -513,9 +559,11 @@ begin
       Result.Add(Member.Key, Value);
     end;
   except
+    FCache := PrevCache;
     Result.Free;
     raise;
   end;
+  FCache := PrevCache;
 end;
 
 end.
