@@ -73,6 +73,7 @@
         <DCCReference Include="..\..\src\TOML.Mapper.RTTI.pas"/>
         <DCCReference Include="..\..\src\TOML.Mapper.Config.pas"/>
         <DCCReference Include="..\..\src\TOML.Mapper.Writer.pas"/>
+        <DCCReference Include="..\..\src\TOML.Mapper.Reader.pas"/>
         <DCCReference Include="..\..\src\TOML.Mapper.pas"/>
         <DCCReference Include="TOML.Tests.NestedKeys.pas"/>
         <DCCReference Include="TOML.Tests.MultilineStrings.pas"/>
@@ -94,6 +95,7 @@
         <DCCReference Include="TOML.Tests.Mapper.Writer.IncludeMode.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.Writer.Comments.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.Writer.Facade2.pas"/>
+        <DCCReference Include="TOML.Tests.Mapper.Reader.Facade.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

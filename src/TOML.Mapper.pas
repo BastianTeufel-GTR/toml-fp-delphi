@@ -17,7 +17,8 @@ uses
   TOML.Mapper.Types,
   TOML.Mapper.Config,
   TOML.Mapper.RTTI,
-  TOML.Mapper.Writer;
+  TOML.Mapper.Writer,
+  TOML.Mapper.Reader;
 
 type
   TTomlMapper = class
@@ -37,12 +38,33 @@ type
     class function ObjectToTomlFile(AObject: TObject;
                                     const AFileName: string;
                                     AConfig: ITomlMapperConfig = nil): Boolean;
+
+    {-- Read entry points --}
+
+    /// <summary>Deserialize ATable into a new instance of T.</summary>
+    class function TomlToObject<T: class, constructor>(ATable: TTOMLTable;
+      AConfig: ITomlMapperConfig = nil): T; overload; static;
+    /// <summary>Parse ATomlText and deserialize into a new instance of T.</summary>
+    class function TomlToObject<T: class, constructor>(const ATomlText: string;
+      AConfig: ITomlMapperConfig = nil): T; overload; static;
+    /// <summary>Parse a TOML file and deserialize into a new instance of T.</summary>
+    class function TomlFileToObject<T: class, constructor>(
+      const AFileName: string;
+      AConfig: ITomlMapperConfig = nil): T; static;
+    /// <summary>Populate AObject from ATable in-place.</summary>
+    class procedure PopulateFromToml(AObject: TObject; ATable: TTOMLTable;
+      AConfig: ITomlMapperConfig = nil); static;
+    /// <summary>Populate AObject from a TOML file in-place.</summary>
+    class procedure PopulateFromTomlFile(AObject: TObject;
+      const AFileName: string;
+      AConfig: ITomlMapperConfig = nil); static;
   end;
 
 implementation
 
 uses
-  TOML.Serializer;
+  TOML.Serializer,
+  TOML.Parser;
 
 class function TTomlMapper.Cache: TTomlRttiCache;
 begin
@@ -95,6 +117,75 @@ begin
   Table := ObjectToToml(AObject, AConfig);
   try
     Result := TOML.Serializer.SerializeTOMLToFile(Table, AFileName);
+  finally
+    Table.Free;
+  end;
+end;
+
+class procedure TTomlMapper.PopulateFromToml(AObject: TObject;
+  ATable: TTOMLTable; AConfig: ITomlMapperConfig);
+var
+  Reader: TTomlReader;
+  Config: ITomlMapperConfig;
+begin
+  if AConfig <> nil then
+    Config := AConfig
+  else
+    Config := TTomlMapperConfig.Default;
+  Reader := TTomlReader.Create;
+  try
+    Reader.PopulateObject(AObject, ATable, Config, Cache);
+  finally
+    Reader.Free;
+  end;
+end;
+
+class procedure TTomlMapper.PopulateFromTomlFile(AObject: TObject;
+  const AFileName: string; AConfig: ITomlMapperConfig);
+var
+  Table: TTOMLTable;
+begin
+  Table := TOML.Parser.ParseTOMLFile(AFileName);
+  try
+    PopulateFromToml(AObject, Table, AConfig);
+  finally
+    Table.Free;
+  end;
+end;
+
+class function TTomlMapper.TomlToObject<T>(ATable: TTOMLTable;
+  AConfig: ITomlMapperConfig): T;
+begin
+  Result := T.Create;
+  try
+    PopulateFromToml(Result, ATable, AConfig);
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+class function TTomlMapper.TomlToObject<T>(const ATomlText: string;
+  AConfig: ITomlMapperConfig): T;
+var
+  Table: TTOMLTable;
+begin
+  Table := TOML.Parser.ParseTOMLString(ATomlText);
+  try
+    Result := TomlToObject<T>(Table, AConfig);
+  finally
+    Table.Free;
+  end;
+end;
+
+class function TTomlMapper.TomlFileToObject<T>(const AFileName: string;
+  AConfig: ITomlMapperConfig): T;
+var
+  Table: TTOMLTable;
+begin
+  Table := TOML.Parser.ParseTOMLFile(AFileName);
+  try
+    Result := TomlToObject<T>(Table, AConfig);
   finally
     Table.Free;
   end;
