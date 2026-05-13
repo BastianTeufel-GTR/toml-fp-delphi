@@ -122,6 +122,7 @@ type
       end;
   private
     var
+      FCtx:     TRttiContext;        { keeps the global RTTI pool alive for the cache's lifetime }
       FLock:    TLightweightMREW;
       FEntries: TDictionary<TKey, TArray<TTomlMemberDescriptor>>;
       FHits:    Int64;
@@ -429,6 +430,7 @@ end;
 constructor TTomlRttiCache.Create;
 begin
   inherited Create;
+  FCtx := TRttiContext.Create;
   FEntries := TDictionary<TKey, TArray<TTomlMemberDescriptor>>.Create(
     TKeyEqualityComparer.Create);
 end;
@@ -436,6 +438,7 @@ end;
 destructor TTomlRttiCache.Destroy;
 begin
   FEntries.Free;
+  FCtx.Free;
   inherited;
 end;
 
@@ -449,7 +452,7 @@ begin
   Buf[1] := Cardinal(Byte(AOptions.Visibility));
   Buf[2] := Cardinal(Ord(AOptions.IgnoreFieldPrefix));
   Buf[3] := Cardinal(Ord(AOptions.MemberCase));
-  Buf[4] := Cardinal(NativeUInt(Pointer(@AOptions.CustomCase)) and $FFFFFFFF);
+  Buf[4] := Cardinal(NativeUInt(PPointer(@AOptions.CustomCase)^) and $FFFFFFFF);
   Buf[5] := 0;
   for S in AOptions.IgnoreMembers do
     Buf[5] := Buf[5] xor Cardinal(THashBobJenkins.GetHashValue(S));

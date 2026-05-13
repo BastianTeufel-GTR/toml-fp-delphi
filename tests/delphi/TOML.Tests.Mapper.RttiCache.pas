@@ -28,6 +28,7 @@ type
     [Test] procedure DifferentVisibility_Misses;
     [Test] procedure InvalidateAll_ForcesMiss;
     [Test] procedure Stats_HitsAndMissesCounted;
+    [Test] procedure SameCustomCase_AcrossCallScopes_Hits;
   end;
 
 implementation
@@ -149,6 +150,42 @@ begin
       Cache.GetMembers(TypeInfo(TCacheSample), Opts);
     Assert.AreEqual<Int64>(1, Cache.Stats.Misses);
     Assert.AreEqual<Int64>(4, Cache.Stats.Hits);
+  finally
+    Cache.Free;
+  end;
+end;
+
+procedure TRttiCacheTests.SameCustomCase_AcrossCallScopes_Hits;
+var
+  Cache: TTomlRttiCache;
+  Fn: TCaseFunc;
+  Before: TTomlRttiCacheStats;
+
+  procedure CallWithLocalOpts(const ACache: TTomlRttiCache; const AFn: TCaseFunc);
+  var
+    Opts: TTomlEnumerationOptions;
+  begin
+    Opts := TTomlEnumerationOptions.Defaults;
+    Opts.MemberCase := tmcCustom;
+    Opts.CustomCase := AFn;
+    ACache.GetMembers(TypeInfo(TCacheSample), Opts);
+  end;
+
+begin
+  Cache := TTomlRttiCache.Create;
+  try
+    Fn := function(const N: string): string begin Result := N; end;
+
+    { First call: caches }
+    CallWithLocalOpts(Cache, Fn);
+    Before := Cache.Stats;
+
+    { Second call from a different stack frame, same Fn:
+      fingerprint must match so this becomes a hit. }
+    CallWithLocalOpts(Cache, Fn);
+
+    Assert.AreEqual<Int64>(Before.Hits + 1, Cache.Stats.Hits,
+      'Identical CustomCase reference must produce the same fingerprint across call scopes');
   finally
     Cache.Free;
   end;
