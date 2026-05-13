@@ -73,6 +73,9 @@ type
                                  const AMember: TTomlMemberDescriptor;
                                  AConfig: ITomlMapperConfig;
                                  const APath: string): TValue;
+    function ReadRecordArrayValue(AToml: TTOMLValue; ATarget: TRttiType;
+                                  AConfig: ITomlMapperConfig;
+                                  const APath: string): TValue;
     function ReadObjectListValue(AToml: TTOMLValue; ATarget: TRttiType;
                                  const AMember: TTomlMemberDescriptor;
                                  AConfig: ITomlMapperConfig;
@@ -647,6 +650,25 @@ begin
   if AMember.RawName = '' then ;
 end;
 
+function TTomlReader.ReadRecordArrayValue(AToml: TTOMLValue; ATarget: TRttiType;
+  AConfig: ITomlMapperConfig; const APath: string): TValue;
+var
+  Src:    TTOMLArray;
+  ElemRT: TRttiType;
+  Elems:  array of TValue;
+  I:      Integer;
+begin
+  if not (AToml is TTOMLArray) then
+    raise ETomlMapperException.Create('Expected array at ' + APath, APath);
+  Src    := TTOMLArray(AToml);
+  ElemRT := TRttiDynamicArrayType(ATarget).ElementType;
+  SetLength(Elems, Src.Count);
+  for I := 0 to Src.Count - 1 do
+    Elems[I] := ReadRecordValue(Src.Items[I], ElemRT, AConfig,
+                                APath + '[' + IntToStr(I) + ']');
+  Result := TValue.FromArray(ATarget.Handle, Elems);
+end;
+
 function TTomlReader.ReadObjectListValue(AToml: TTOMLValue; ATarget: TRttiType;
   const AMember: TTomlMemberDescriptor; AConfig: ITomlMapperConfig;
   AInstance: TObject; const APath: string): TValue;
@@ -788,9 +810,17 @@ begin
             Member.Key);
         end;
       end
-      else if (Target.TypeKind = tkDynArray) and
-              (TRttiDynamicArrayType(Target).ElementType.TypeKind = tkClass) then
-        Value := ReadClassArrayValue(Toml, Target, Member, AConfig, Member.Key)
+      else if Target.TypeKind = tkDynArray then
+      begin
+        case TRttiDynamicArrayType(Target).ElementType.TypeKind of
+          tkClass:
+            Value := ReadClassArrayValue(Toml, Target, Member, AConfig, Member.Key);
+          tkRecord:
+            Value := ReadRecordArrayValue(Toml, Target, AConfig, Member.Key);
+        else
+          Value := ReadMemberValue(Toml, Target, Member, AConfig, Member.Key);
+        end;
+      end
       else
         Value := ReadMemberValue(Toml, Target, Member, AConfig, Member.Key);
       SetMemberValue(Member, AObject, Value);

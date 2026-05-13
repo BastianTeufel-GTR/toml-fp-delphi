@@ -85,6 +85,12 @@ type
                                  const AMember: TTomlMemberDescriptor;
                                  AConfig: ITomlMapperConfig;
                                  const APath: string): TTOMLValue;
+    /// <summary>Serialize a TArray&lt;TFoo&gt; (where TFoo is a record) as a
+    /// TTOMLArray of inline TTOMLTable values.</summary>
+    function MakeRecordArrayValue(const AValue: TValue;
+                                  const AMember: TTomlMemberDescriptor;
+                                  AConfig: ITomlMapperConfig;
+                                  const APath: string): TTOMLValue;
     /// <summary>Serialize a TObjectList&lt;TFoo&gt; or TList&lt;TFoo&gt; as a
     /// TTOMLArray of TTOMLTable values. Respects [TomlInline] on the member.</summary>
     function MakeObjectListValue(AList: TObject;
@@ -337,11 +343,14 @@ begin
           MemberType := AMember.RttiField.FieldType
         else
           MemberType := AMember.RttiProp.PropertyType;
-        if (MemberType is TRttiDynamicArrayType) and
-           (TRttiDynamicArrayType(MemberType).ElementType.TypeKind = tkClass) then
-          Result := MakeClassArrayValue(AValue, AMember, AConfig, APath)
+        case TRttiDynamicArrayType(MemberType).ElementType.TypeKind of
+          tkClass:
+            Result := MakeClassArrayValue(AValue, AMember, AConfig, APath);
+          tkRecord:
+            Result := MakeRecordArrayValue(AValue, AMember, AConfig, APath);
         else
           Result := MakeArrayValue(AValue, AMember, AConfig, APath);
+        end;
       end;
 
     tkSet:
@@ -527,6 +536,26 @@ begin
   end;
   Result := Arr;
   if APath = '' then ;
+end;
+
+function TTomlWriter.MakeRecordArrayValue(const AValue: TValue;
+  const AMember: TTomlMemberDescriptor; AConfig: ITomlMapperConfig;
+  const APath: string): TTOMLValue;
+var
+  Arr: TTOMLArray;
+  I:   Integer;
+begin
+  Arr := TTOMLArray.Create;
+  try
+    for I := 0 to AValue.GetArrayLength - 1 do
+      Arr.Add(MakeRecordValue(AValue.GetArrayElement(I), AConfig,
+                              APath + '[' + IntToStr(I) + ']'));
+  except
+    Arr.Free;
+    raise;
+  end;
+  Result := Arr;
+  if AMember.RawName = '' then ;
 end;
 
 function TTomlWriter.MakeObjectListValue(AList: TObject;
