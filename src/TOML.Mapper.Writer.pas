@@ -76,6 +76,14 @@ type
     function ShouldInclude(const AMember: TTomlMemberDescriptor;
                            const AValue: TValue;
                            AConfig: ITomlMapperConfig): Boolean;
+    /// <summary>Emit [TomlComment] attributes on the class type as comment nodes
+    /// prepended to ATable's body.</summary>
+    procedure EmitClassComments(ATypeInfo: PTypeInfo;
+                                ATable: TTOMLTable);
+    /// <summary>Emit [TomlComment] attributes on AMember as comment nodes
+    /// prepended to ATable's body before the member's key-value pair.</summary>
+    procedure EmitMemberComments(const AMember: TTomlMemberDescriptor;
+                                 ATable: TTOMLTable);
   public
     /// <summary>Build a TOML table from the public fields/properties of AObject.</summary>
     /// <param name="AObject">The instance to walk; must not be nil.</param>
@@ -440,6 +448,36 @@ begin
   end;
 end;
 
+procedure TTomlWriter.EmitClassComments(ATypeInfo: PTypeInfo;
+  ATable: TTOMLTable);
+var
+  Ctx:      TRttiContext;
+  RType:    TRttiType;
+  Comments: TArray<TomlCommentAttribute>;
+  C:        TomlCommentAttribute;
+begin
+  Ctx := TRttiContext.Create;
+  try
+    RType := Ctx.GetType(ATypeInfo);
+    if RType = nil then Exit;
+    Comments := TTomlAttr.FindAll<TomlCommentAttribute>(RType);
+    for C in Comments do
+      ATable.AddComment(C.Text);
+  finally
+    Ctx.Free;
+  end;
+end;
+
+procedure TTomlWriter.EmitMemberComments(
+  const AMember: TTomlMemberDescriptor; ATable: TTOMLTable);
+var
+  A: TCustomAttribute;
+begin
+  for A in AMember.Attributes do
+    if A is TomlCommentAttribute then
+      ATable.AddComment(TomlCommentAttribute(A).Text);
+end;
+
 function TTomlWriter.WriteObject(AObject: TObject;
   AConfig: ITomlMapperConfig; ACache: TTomlRttiCache): TTOMLTable;
 var
@@ -455,6 +493,10 @@ begin
   try
     Opts    := OptionsFromConfig(AConfig);
     Members := ACache.GetMembers(AObject.ClassInfo, Opts);
+
+    if AConfig.GetEmitComments then
+      EmitClassComments(AObject.ClassInfo, Result);
+
     for Member in Members do
     begin
       if Member.RttiField <> nil then
@@ -463,6 +505,9 @@ begin
         V := Member.RttiProp.GetValue(AObject);
 
       if not ShouldInclude(Member, V, AConfig) then Continue;
+
+      if AConfig.GetEmitComments then
+        EmitMemberComments(Member, Result);
 
       Value := MakeScalarValue(V, Member, AConfig, Member.Key);
       Result.Add(Member.Key, Value);

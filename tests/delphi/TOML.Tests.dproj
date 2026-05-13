@@ -92,6 +92,7 @@
         <DCCReference Include="TOML.Tests.Mapper.Writer.Arrays.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.Writer.MemberAttrs.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.Writer.IncludeMode.pas"/>
+        <DCCReference Include="TOML.Tests.Mapper.Writer.Comments.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>
