@@ -63,6 +63,7 @@ uses
   TOML.Tests.Mapper.Reader.NestedClass in 'TOML.Tests.Mapper.Reader.NestedClass.pas',
   TOML.Tests.Mapper.Reader.RequiredKey in 'TOML.Tests.Mapper.Reader.RequiredKey.pas',
   TOML.Tests.Mapper.Reader.Rollback in 'TOML.Tests.Mapper.Reader.Rollback.pas',
+  TOML.Tests.Mapper.RealWorldConfig in 'TOML.Tests.Mapper.RealWorldConfig.pas',
   TOML.Tests.Mapper.Records in 'TOML.Tests.Mapper.Records.pas',
   TOML.Tests.Mapper.RecordArrays in 'TOML.Tests.Mapper.RecordArrays.pas',
   TOML.Tests.Mapper.Dictionaries in 'TOML.Tests.Mapper.Dictionaries.pas',
