@@ -350,8 +350,8 @@ begin
       begin
         if not (VisibilityFromRtti(Field.Visibility) in AOptions.Visibility) then Continue;
         if TTomlAttr.Find<TomlIgnoreAttribute>(Field) <> nil then Continue;
-        if RType.GetProperty(Field.Name) <> nil then Continue;
         Raw := StripFieldPrefix(Field.Name, AOptions.IgnoreFieldPrefix);
+        if RType.GetProperty(Raw) <> nil then Continue;
         Desc := Default(TTomlMemberDescriptor);
         Desc.Kind       := tmkField;
         Desc.RawName    := Raw;

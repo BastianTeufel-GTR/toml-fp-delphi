@@ -32,6 +32,14 @@ type
     FLastName: string;
   end;
 
+  /// <summary>Class with both an FValue field and a Value property to exercise dedup.</summary>
+  TPropertyBackedCfg = class
+  private
+    FValue: Integer;
+  public
+    property Value: Integer read FValue write FValue;
+  end;
+
   [TestFixture]
   TMemberEnumerationTests = class
   private
@@ -44,6 +52,7 @@ type
     [Test] procedure FieldPrefix_Stripped_WhenIgnoreFieldPrefixTrue;
     [Test] procedure FieldPrefix_Preserved_WhenIgnoreFieldPrefixFalse;
     [Test] procedure IgnoreMembers_RemovesMatchingKeys;
+    [Test] procedure StandardProperties_DedupsFieldAgainstStrippedName;
   end;
 
 implementation
@@ -141,6 +150,28 @@ begin
   Items := EnumerateMembers(TypeInfo(TPlainCfg), Opts);
   Assert.IsFalse(FindKey(Items, 'user_name'));
   Assert.IsTrue(FindKey(Items, 'max_connections'));
+end;
+
+procedure TMemberEnumerationTests.StandardProperties_DedupsFieldAgainstStrippedName;
+var
+  Opts: TTomlEnumerationOptions;
+  Items: TArray<TTomlMemberDescriptor>;
+  Count: Integer;
+  Desc: TTomlMemberDescriptor;
+begin
+  Opts := TTomlEnumerationOptions.Defaults;
+  Opts.MemberCase        := tmcSnake;
+  Opts.MembersSet        := tmsStandardProperties;
+  Opts.Visibility        := [mvPrivate, mvPublic, mvPublished];
+  Opts.IgnoreFieldPrefix := True;
+  Items := EnumerateMembers(TypeInfo(TPropertyBackedCfg), Opts);
+
+  Count := 0;
+  for Desc in Items do
+    if Desc.Key = 'value' then Inc(Count);
+
+  Assert.AreEqual(1, Count,
+    'Field FValue must be deduped against property Value when keys collide');
 end;
 
 initialization
