@@ -357,6 +357,10 @@ begin
     RawPtr  := AValue.GetReferenceToRawData;
     Mask    := TomlSetReadMask(TypInf, RawPtr);
     MaxBit  := SizeOfSet(TypInf) * 8 - 1;
+    if MaxBit > 63 then
+      MaxBit := 63;  { TomlSetReadMask captures only the low 64 bits; iterating
+                       beyond would shift undefined. Sets > 64 elements have
+                       their high bits silently dropped in this version. }
     for I := 0 to MaxBit do
       if (Mask and (Int64(1) shl I)) <> 0 then
       begin
