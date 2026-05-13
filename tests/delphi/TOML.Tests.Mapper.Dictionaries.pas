@@ -1,8 +1,7 @@
 {*******************************************************************************
   Unit Name: TOML.Tests.Mapper.Dictionaries
-  Purpose:   Writer-only tests for TDictionary<string,V> serialization as a
-             nested TOML sub-table (Task 9). Read-path tests are deferred to
-             Task 10.
+  Purpose:   Tests for TDictionary<string,V> / TObjectDictionary<string,V>
+             serialization and deserialization as nested TOML sub-tables.
 
   Copyright (c) 1984-2026 GTR mbH
 *******************************************************************************}
@@ -33,6 +32,19 @@ type
     destructor  Destroy; override;
   end;
 
+  TUser = class
+  public
+    Email: string;
+    Role:  string;
+  end;
+
+  TUserMap = class
+  public
+    Users: TObjectDictionary<string, TUser>;
+    constructor Create;
+    destructor  Destroy; override;
+  end;
+
   [TestFixture]
   TDictionaryWriterTests = class
   public
@@ -41,8 +53,14 @@ type
     [Test]
     procedure NonStringKey_Raises;
     [Test]
-    [Ignore('Read path added in Task 10')]
     procedure StringIntDict_RoundTrips;
+  end;
+
+  [TestFixture]
+  TDictionaryClassValueTests = class
+  public
+    [Test]
+    procedure ClassValueDict_RoundTrips;
   end;
 
 implementation
@@ -145,7 +163,53 @@ begin
   end;
 end;
 
+{ TUserMap }
+
+constructor TUserMap.Create;
+begin
+  inherited;
+  Users := TObjectDictionary<string, TUser>.Create([doOwnsValues]);
+end;
+
+destructor TUserMap.Destroy;
+begin
+  Users.Free;
+  inherited;
+end;
+
+{ TDictionaryClassValueTests }
+
+procedure TDictionaryClassValueTests.ClassValueDict_RoundTrips;
+var
+  Src, Dst: TUserMap;
+  Toml:     string;
+  U:        TUser;
+begin
+  Src := TUserMap.Create;
+  try
+    U := TUser.Create;
+    U.Email := 'a@x';
+    U.Role  := 'admin';
+    Src.Users.Add('alice', U);
+    U := TUser.Create;
+    U.Email := 'b@x';
+    U.Role  := 'user';
+    Src.Users.Add('bob', U);
+    Toml := TTomlMapper.ObjectToTomlString(Src);
+    Dst  := TTomlMapper.TomlToObject<TUserMap>(Toml);
+    try
+      Assert.AreEqual('a@x',  Dst.Users['alice'].Email);
+      Assert.AreEqual('user', Dst.Users['bob'].Role);
+    finally
+      Dst.Free;
+    end;
+  finally
+    Src.Free;
+  end;
+end;
+
 initialization
   TDUnitX.RegisterTestFixture(TDictionaryWriterTests);
+  TDUnitX.RegisterTestFixture(TDictionaryClassValueTests);
 
 end.

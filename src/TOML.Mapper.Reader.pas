@@ -81,6 +81,12 @@ type
                                  AConfig: ITomlMapperConfig;
                                  AInstance: TObject;
                                  const APath: string): TValue;
+    function DictOwnsValues(ADict: TObject): Boolean;
+    function ReadDictionaryValue(AToml: TTOMLValue; ATarget: TRttiType;
+                                 const AMember: TTomlMemberDescriptor;
+                                 AConfig: ITomlMapperConfig;
+                                 AInstance: TObject;
+                                 const APath: string): TValue;
   public
     procedure PopulateObject(AObject: TObject;
                              ATable: TTOMLTable;
@@ -499,6 +505,24 @@ begin
 
     tkRecord:
       Result := ReadRecordValue(AToml, ATarget, AConfig, APath);
+
+    tkClass:
+      begin
+        { Used when a class instance is a dict-value or array-element slot
+          that has no host object to read an existing reference from.
+          Only plain (non-container) classes are supported here. }
+        if ClassContainerKind(ATarget) <> tckPlainClass then
+          raise ETomlMapperException.Create(
+            'Container in array/dict element not supported: ' + ATarget.Name,
+            APath);
+        if not (AToml is TTOMLTable) then
+          raise ETomlMapperException.Create(
+            'Expected TOML table for class at ' + APath, APath);
+        var NewObj: TObject := CreateAutoInstance(
+          TRttiInstanceType(ATarget).MetaclassType);
+        PopulateObject(NewObj, TTOMLTable(AToml), AConfig, FCache);
+        Result := TValue.From<TObject>(NewObj);
+      end;
   else
     raise ETomlMapperException.Create(
       'Unsupported target kind for ' + AMember.RawName +
@@ -740,6 +764,91 @@ begin
   Result := TValue.From<TObject>(ListObj);
 end;
 
+function TTomlReader.DictOwnsValues(ADict: TObject): Boolean;
+var
+  Ctx: TRttiContext;
+  P:   TRttiProperty;
+  V:   TValue;
+begin
+  Ctx := TRttiContext.Create;
+  try
+    P := Ctx.GetType(ADict.ClassInfo).GetProperty('Ownerships');
+    if P = nil then Exit(False);
+    V := P.GetValue(ADict);
+    { Ownerships is a set of (doOwnsKeys=0, doOwnsValues=1); check bit 1. }
+    Result := (PByte(V.GetReferenceToRawData)^ and 2) <> 0;
+  finally
+    Ctx.Free;
+  end;
+end;
+
+function TTomlReader.ReadDictionaryValue(AToml: TTOMLValue; ATarget: TRttiType;
+  const AMember: TTomlMemberDescriptor; AConfig: ITomlMapperConfig;
+  AInstance: TObject; const APath: string): TValue;
+var
+  Src:       TTOMLTable;
+  Ctx:       TRttiContext;
+  RType:     TRttiType;
+  ClearM:    TRttiMethod;
+  AddM:      TRttiMethod;
+  ValueRT:   TRttiType;
+  DictObj:   TObject;
+  ExistingV: TValue;
+  KV:        TPair<string, TTOMLValue>;
+  ValTValue: TValue;
+  Desc:      TTomlMemberDescriptor;
+  Idx:       Integer;
+begin
+  if not (AToml is TTOMLTable) then
+    raise ETomlMapperException.Create(
+      'Expected TOML table for dictionary at ' + APath, APath);
+  Src := TTOMLTable(AToml);
+
+  if AMember.RttiField <> nil then
+    ExistingV := AMember.RttiField.GetValue(AInstance)
+  else
+    ExistingV := AMember.RttiProp.GetValue(AInstance);
+  DictObj := ExistingV.AsObject;
+  if DictObj = nil then
+    raise ETomlMapperException.Create(
+      'Dictionary "' + AMember.RawName +
+      '" must be pre-constructed', APath);
+
+  Ctx := TRttiContext.Create;
+  try
+    RType  := Ctx.GetType(DictObj.ClassInfo);
+    ClearM := RType.GetMethod('Clear');
+    AddM   := RType.GetMethod('Add');
+    if (ClearM = nil) or (AddM = nil) then
+      raise ETomlMapperException.Create(
+        'Dictionary lacks Clear/Add', APath);
+    ValueRT := AddM.GetParameters[1].ParamType;
+    ClearM.Invoke(DictObj, []);
+
+    for KV in Src.Items do
+    begin
+      Desc         := AMember;
+      Desc.RawName := KV.Key;
+      Desc.Key     := KV.Key;
+      ValTValue := ReadMemberValue(KV.Value, ValueRT, Desc, AConfig,
+                                   APath + '.' + KV.Key);
+      AddM.Invoke(DictObj, [KV.Key, ValTValue]);
+      { Mirror list approach: if the dict owns values, remove from rollback
+        tracker after a successful Add to avoid double-free on doOwnsValues. }
+      if DictOwnsValues(DictObj) and ValTValue.IsObject and
+         (FAutoCreated <> nil) then
+      begin
+        Idx := FAutoCreated.IndexOf(ValTValue.AsObject);
+        if Idx >= 0 then
+          FAutoCreated.Delete(Idx);
+      end;
+    end;
+  finally
+    Ctx.Free;
+  end;
+  Result := TValue.From<TObject>(DictObj);
+end;
+
 procedure TTomlReader.PopulateObject(AObject: TObject; ATable: TTOMLTable;
   AConfig: ITomlMapperConfig; ACache: TTomlRttiCache);
 var
@@ -804,9 +913,12 @@ begin
           tckObjectList, tckList:
             Value := ReadObjectListValue(Toml, Target, Member, AConfig,
                                          AObject, Member.Key);
+          tckDictionary, tckObjectDictionary:
+            Value := ReadDictionaryValue(Toml, Target, Member, AConfig,
+                                         AObject, Member.Key);
         else
           raise ETomlMapperException.Create(
-            'Container kind not yet supported (Task 7): ' + Member.RawName,
+            'Container kind not yet supported: ' + Member.RawName,
             Member.Key);
         end;
       end
