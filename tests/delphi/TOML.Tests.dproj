@@ -68,6 +68,7 @@
         <DCCReference Include="..\..\src\TOML.Types.pas"/>
         <DCCReference Include="..\..\src\TOML.Parser.pas"/>
         <DCCReference Include="..\..\src\TOML.Serializer.pas"/>
+        <DCCReference Include="..\..\src\TOML.Mapper.Types.pas"/>
         <DCCReference Include="TOML.Tests.NestedKeys.pas"/>
         <DCCReference Include="TOML.Tests.MultilineStrings.pas"/>
         <BuildConfiguration Include="Base">
