@@ -42,6 +42,13 @@ type
                                const AMember: TTomlMemberDescriptor;
                                AConfig: ITomlMapperConfig;
                                const APath: string): TValue;
+    function ReadArrayValue(AToml: TTOMLValue; ATarget: TRttiType;
+                            const AMember: TTomlMemberDescriptor;
+                            AConfig: ITomlMapperConfig;
+                            const APath: string): TValue;
+    function ReadSetValue(AToml: TTOMLValue; ATarget: TRttiType;
+                          const AMember: TTomlMemberDescriptor;
+                          const APath: string): TValue;
     function ReadMemberValue(AToml: TTOMLValue;
                              ATarget: TRttiType;
                              const AMember: TTomlMemberDescriptor;
@@ -323,6 +330,95 @@ begin
   Exit(TValue.From<TDateTime>(D));
 end;
 
+function TTomlReader.ReadArrayValue(AToml: TTOMLValue; ATarget: TRttiType;
+  const AMember: TTomlMemberDescriptor;
+  AConfig: ITomlMapperConfig;
+  const APath: string): TValue;
+var
+  Src: TTOMLArray;
+  Arr: TRttiDynamicArrayType;
+  ElemType: TRttiType;
+  Elems: array of TValue;
+  I: Integer;
+begin
+  if not (AToml is TTOMLArray) then
+    raise ETomlMapperException.Create(
+      'Expected TOML array at ' + APath, APath);
+  Src      := TTOMLArray(AToml);
+  Arr      := ATarget as TRttiDynamicArrayType;
+  ElemType := Arr.ElementType;
+  SetLength(Elems, Src.Count);
+  for I := 0 to Src.Count - 1 do
+    Elems[I] := ReadMemberValue(Src.Items[I], ElemType, AMember, AConfig,
+                                APath + '[' + IntToStr(I) + ']');
+  Result := TValue.FromArray(ATarget.Handle, Elems);
+end;
+
+function TTomlReader.ReadSetValue(AToml: TTOMLValue; ATarget: TRttiType;
+  const AMember: TTomlMemberDescriptor;
+  const APath: string): TValue;
+var
+  Src: TTOMLArray;
+  TD: PTypeData;
+  EnumTI: PTypeInfo;
+  EnumTD: PTypeData;
+  Mask: Int64;
+  I: Integer;
+  Item: TTOMLValue;
+  Name: string;
+  Ord_: Integer;
+  Names: TomlEnumNamesAttribute;
+  AltNames: TArray<string>;
+  J: Integer;
+begin
+  if not (AToml is TTOMLArray) then
+    raise ETomlMapperException.Create(
+      'Expected TOML array (for set) at ' + APath, APath);
+  Src    := TTOMLArray(AToml);
+  TD     := GetTypeData(ATarget.Handle);
+  EnumTI := TD^.CompType^;
+  EnumTD := GetTypeData(EnumTI);
+
+  Names := TTomlAttr.Find<TomlEnumNamesAttribute>(AMember.Attributes);
+  if Names <> nil then
+    AltNames := Names.Names.Split([','])
+  else
+    AltNames := nil;
+
+  Mask := 0;
+  for I := 0 to Src.Count - 1 do
+  begin
+    Item := Src.Items[I];
+    Ord_ := -1;
+    if Item is TTOMLString then
+    begin
+      Name := TTOMLString(Item).Value;
+      Ord_ := GetEnumValue(EnumTI, Name);
+      if (Ord_ < 0) and (AltNames <> nil) then
+        for J := 0 to High(AltNames) do
+          if SameText(Trim(AltNames[J]), Name) then
+          begin
+            Ord_ := J + EnumTD^.MinValue;
+            Break;
+          end;
+      if Ord_ < 0 then
+        raise ETomlMapperException.Create(
+          'Unknown set member "' + Name + '"',
+          APath + '[' + IntToStr(I) + ']');
+    end
+    else if Item is TTOMLInteger then
+      Ord_ := TTOMLInteger(Item).Value
+    else
+      raise ETomlMapperException.Create(
+        'Expected string or integer for set member at ' +
+        APath + '[' + IntToStr(I) + ']', APath);
+
+    Mask := Mask or (Int64(1) shl Ord_);
+  end;
+
+  TValue.Make(@Mask, ATarget.Handle, Result);
+end;
+
 function TTomlReader.ReadMemberValue(AToml: TTOMLValue; ATarget: TRttiType;
   const AMember: TTomlMemberDescriptor; AConfig: ITomlMapperConfig;
   const APath: string): TValue;
@@ -356,6 +452,12 @@ begin
 
     tkUString, tkLString, tkWString, tkString, tkChar, tkWChar:
       Result := ReadStringValue(AToml, ATarget, APath);
+
+    tkDynArray:
+      Result := ReadArrayValue(AToml, ATarget, AMember, AConfig, APath);
+
+    tkSet:
+      Result := ReadSetValue(AToml, ATarget, AMember, APath);
   else
     raise ETomlMapperException.Create(
       'Unsupported target kind for ' + AMember.RawName +
