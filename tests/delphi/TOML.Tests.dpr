@@ -21,6 +21,8 @@ uses
   TOML.Mapper.Attributes in '..\..\src\TOML.Mapper.Attributes.pas',
   TOML.Mapper.RTTI in '..\..\src\TOML.Mapper.RTTI.pas',
   TOML.Mapper.Config in '..\..\src\TOML.Mapper.Config.pas',
+  TOML.Mapper.Writer in '..\..\src\TOML.Mapper.Writer.pas',
+  TOML.Mapper in '..\..\src\TOML.Mapper.pas',
   TOML.Tests.NestedKeys in 'TOML.Tests.NestedKeys.pas',
   TOML.Tests.Comments in 'TOML.Tests.Comments.pas',
   TOML.Tests.MultilineStrings in 'TOML.Tests.MultilineStrings.pas',
@@ -31,7 +33,8 @@ uses
   TOML.Tests.Mapper.CaseConversion in 'TOML.Tests.Mapper.CaseConversion.pas',
   TOML.Tests.Mapper.MemberEnumeration in 'TOML.Tests.Mapper.MemberEnumeration.pas',
   TOML.Tests.Mapper.Config in 'TOML.Tests.Mapper.Config.pas',
-  TOML.Tests.Mapper.RttiCache in 'TOML.Tests.Mapper.RttiCache.pas';
+  TOML.Tests.Mapper.RttiCache in 'TOML.Tests.Mapper.RttiCache.pas',
+  TOML.Tests.Mapper.Writer.Facade in 'TOML.Tests.Mapper.Writer.Facade.pas';
 
 var
   Runner: ITestRunner;
