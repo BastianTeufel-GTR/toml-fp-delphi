@@ -106,6 +106,7 @@
         <DCCReference Include="TOML.Tests.Mapper.Reader.Arrays.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.Reader.MemberAttrs.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.Reader.ShapeConfig.pas"/>
+        <DCCReference Include="TOML.Tests.Mapper.Reader.NestedClass.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.Reader.RequiredKey.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.Reader.Rollback.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.RoundTrip.pas"/>

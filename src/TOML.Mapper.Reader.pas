@@ -24,6 +24,10 @@ uses
 type
   TTomlReader = class
   strict private
+    FAutoCreated: TList<TObject>;
+    FCache: TTomlRttiCache;
+    function CreateAutoInstance(AClass: TClass): TObject;
+    procedure DiscardAutoCreated;
     function OptionsFromConfig(AConfig: ITomlMapperConfig): TTomlEnumerationOptions;
     function MemberIsRequired(const AMember: TTomlMemberDescriptor): Boolean;
     function MemberType(const AMember: TTomlMemberDescriptor): TRttiType;
@@ -57,6 +61,10 @@ type
                              const AMember: TTomlMemberDescriptor;
                              AConfig: ITomlMapperConfig;
                              const APath: string): TValue;
+    function ReadClassValue(AToml: TTOMLValue; ATarget: TRttiType;
+                            const AMember: TTomlMemberDescriptor;
+                            AConfig: ITomlMapperConfig; AInstance: TObject;
+                            const APath: string): TValue;
   public
     procedure PopulateObject(AObject: TObject;
                              ATable: TTOMLTable;
@@ -479,6 +487,60 @@ begin
   end;
 end;
 
+function TTomlReader.CreateAutoInstance(AClass: TClass): TObject;
+begin
+  Result := AClass.Create;
+  if FAutoCreated <> nil then
+    FAutoCreated.Add(Result);
+end;
+
+procedure TTomlReader.DiscardAutoCreated;
+var
+  I: Integer;
+begin
+  if FAutoCreated = nil then Exit;
+  for I := FAutoCreated.Count - 1 downto 0 do
+    FAutoCreated[I].Free;
+  FAutoCreated.Free;
+  FAutoCreated := nil;
+end;
+
+function TTomlReader.ReadClassValue(AToml: TTOMLValue; ATarget: TRttiType;
+  const AMember: TTomlMemberDescriptor;
+  AConfig: ITomlMapperConfig; AInstance: TObject;
+  const APath: string): TValue;
+var
+  ChildTable: TTOMLTable;
+  Existing:   TValue;
+  ChildObj:   TObject;
+  InstClass:  TClass;
+begin
+  if not (AToml is TTOMLTable) then
+    raise ETomlMapperException.Create(
+      'Expected TOML table at ' + APath +
+      ', got ' + AToml.ClassName, APath);
+  ChildTable := TTOMLTable(AToml);
+
+  if AMember.RttiField <> nil then
+    Existing := AMember.RttiField.GetValue(AInstance)
+  else
+    Existing := AMember.RttiProp.GetValue(AInstance);
+
+  ChildObj := Existing.AsObject;
+  if ChildObj = nil then
+  begin
+    if not AConfig.GetAutoCreate then
+      raise ETomlMapperException.Create(
+        'Nested class member "' + AMember.RawName +
+        '" is nil and AutoCreate is False', APath);
+    InstClass := TRttiInstanceType(ATarget).MetaclassType;
+    ChildObj := CreateAutoInstance(InstClass);
+  end;
+
+  PopulateObject(ChildObj, ChildTable, AConfig, FCache);
+  Result := TValue.From<TObject>(ChildObj);
+end;
+
 procedure TTomlReader.PopulateObject(AObject: TObject; ATable: TTOMLTable;
   AConfig: ITomlMapperConfig; ACache: TTomlRttiCache);
 var
@@ -490,44 +552,69 @@ var
   Value: TValue;
   Known: TStringList;
   KV: TPair<string, TTOMLValue>;
+  OwnsList: Boolean;
+  PrevCache: TTomlRttiCache;
 begin
   if AObject = nil then
     raise ETomlMapperException.Create('PopulateFromToml: AObject is nil', '');
   if ATable = nil then
     raise ETomlMapperException.Create('PopulateFromToml: ATable is nil', '');
 
-  Opts := OptionsFromConfig(AConfig);
-  Members := ACache.GetMembers(AObject.ClassInfo, Opts);
+  OwnsList := FAutoCreated = nil;
+  if OwnsList then
+    FAutoCreated := TList<TObject>.Create;
+  PrevCache := FCache;
+  FCache    := ACache;
+  try
+    Opts := OptionsFromConfig(AConfig);
+    Members := ACache.GetMembers(AObject.ClassInfo, Opts);
 
-  if not AConfig.GetIgnoreUnknownKeys then
-  begin
-    Known := TStringList.Create;
-    try
-      Known.CaseSensitive := True;
-      for Member in Members do
-        Known.Add(Member.Key);
-      for KV in ATable.Items do
-        if Known.IndexOf(KV.Key) < 0 then
-          raise ETomlMapperException.Create(
-            'Unknown TOML key "' + KV.Key + '"', KV.Key);
-    finally
-      Known.Free;
-    end;
-  end;
-
-  for Member in Members do
-  begin
-    if not ATable.TryGetValue(Member.Key, Toml) then
+    if not AConfig.GetIgnoreUnknownKeys then
     begin
-      if MemberIsRequired(Member) then
-        raise ETomlMapperException.Create(
-          'Required TOML key "' + Member.Key + '" missing',
-          Member.Key);
-      Continue;
+      Known := TStringList.Create;
+      try
+        Known.CaseSensitive := True;
+        for Member in Members do
+          Known.Add(Member.Key);
+        for KV in ATable.Items do
+          if Known.IndexOf(KV.Key) < 0 then
+            raise ETomlMapperException.Create(
+              'Unknown TOML key "' + KV.Key + '"', KV.Key);
+      finally
+        Known.Free;
+      end;
     end;
-    Target := MemberType(Member);
-    Value  := ReadMemberValue(Toml, Target, Member, AConfig, Member.Key);
-    SetMemberValue(Member, AObject, Value);
+
+    for Member in Members do
+    begin
+      if not ATable.TryGetValue(Member.Key, Toml) then
+      begin
+        if MemberIsRequired(Member) then
+          raise ETomlMapperException.Create(
+            'Required TOML key "' + Member.Key + '" missing',
+            Member.Key);
+        Continue;
+      end;
+      Target := MemberType(Member);
+      if (Target.TypeKind = tkClass) and
+         (ClassContainerKind(Target) = tckPlainClass) then
+        Value := ReadClassValue(Toml, Target, Member, AConfig,
+                                AObject, Member.Key)
+      else
+        Value := ReadMemberValue(Toml, Target, Member, AConfig, Member.Key);
+      SetMemberValue(Member, AObject, Value);
+    end;
+  except
+    FCache := PrevCache;
+    if OwnsList then
+      DiscardAutoCreated;
+    raise;
+  end;
+  FCache := PrevCache;
+  if OwnsList then
+  begin
+    FAutoCreated.Free;
+    FAutoCreated := nil;
   end;
 end;
 
