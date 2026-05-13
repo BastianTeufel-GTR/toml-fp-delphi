@@ -6,6 +6,7 @@ uses
   DUnitX.TestFramework,
   System.Generics.Collections,
   System.Rtti,
+  TOML.Mapper.Attributes,
   TOML.Mapper.RTTI;
 
 type
@@ -21,6 +22,8 @@ type
     [Test] procedure TDictionaryStringInt_IsDictionary;
     [Test] procedure TObjectDictionaryStringObj_IsObjectDictionary;
     [Test] procedure Nil_IsPlainClass;
+    [Test] procedure IsTomlInlineRequested_WhenAttributePresent_ReturnsTrue;
+    [Test] procedure IsTomlInlineRequested_WhenAbsent_ReturnsFalse;
   end;
 
 implementation
@@ -93,6 +96,28 @@ end;
 procedure TContainerKindTests.Nil_IsPlainClass;
 begin
   Assert.AreEqual(Ord(tckPlainClass), Ord(ClassContainerKind(nil)));
+end;
+
+procedure TContainerKindTests.IsTomlInlineRequested_WhenAttributePresent_ReturnsTrue;
+var
+  Desc: TTomlMemberDescriptor;
+  Attr: TomlInlineAttribute;
+begin
+  Attr := TomlInlineAttribute.Create;
+  try
+    Desc.Attributes := TArray<TCustomAttribute>.Create(Attr);
+    Assert.IsTrue(IsTomlInlineRequested(Desc));
+  finally
+    Attr.Free;
+  end;
+end;
+
+procedure TContainerKindTests.IsTomlInlineRequested_WhenAbsent_ReturnsFalse;
+var
+  Desc: TTomlMemberDescriptor;
+begin
+  Desc.Attributes := nil;
+  Assert.IsFalse(IsTomlInlineRequested(Desc));
 end;
 
 initialization
