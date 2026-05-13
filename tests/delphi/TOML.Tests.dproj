@@ -80,6 +80,7 @@
         <DCCReference Include="TOML.Tests.Mapper.CaseConversion.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.MemberEnumeration.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.Config.pas"/>
+        <DCCReference Include="TOML.Tests.Mapper.RttiCache.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

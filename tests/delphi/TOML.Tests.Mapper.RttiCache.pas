@@ -1,0 +1,160 @@
+{*******************************************************************************
+  Unit Name: TOML.Tests.Mapper.RttiCache
+  Purpose:   Tests for TTomlRttiCache hit/miss/invalidation behavior.
+  Copyright (c) 1984-2026 GTR mbH
+*******************************************************************************}
+unit TOML.Tests.Mapper.RttiCache;
+
+interface
+
+uses
+  DUnitX.TestFramework,
+  TOML.Mapper.Types,
+  TOML.Mapper.RTTI;
+
+type
+  TCacheSample = class
+  public
+    Alpha:   Integer;
+    BetaTwo: string;
+  end;
+
+  [TestFixture]
+  TRttiCacheTests = class
+  published
+    [Test] procedure FirstGet_Misses;
+    [Test] procedure SecondGet_SameOptions_Hits;
+    [Test] procedure DifferentCase_Misses;
+    [Test] procedure DifferentVisibility_Misses;
+    [Test] procedure InvalidateAll_ForcesMiss;
+    [Test] procedure Stats_HitsAndMissesCounted;
+  end;
+
+implementation
+
+uses
+  System.SysUtils;
+
+function MakeOptions(ACase: TTomlMemberCase): TTomlEnumerationOptions;
+begin
+  Result := TTomlEnumerationOptions.Defaults;
+  Result.MemberCase := ACase;
+end;
+
+procedure TRttiCacheTests.FirstGet_Misses;
+var
+  Cache: TTomlRttiCache;
+  Opts: TTomlEnumerationOptions;
+  Before: TTomlRttiCacheStats;
+begin
+  Cache := TTomlRttiCache.Create;
+  try
+    Opts := MakeOptions(tmcSnake);
+    Before := Cache.Stats;
+    Cache.GetMembers(TypeInfo(TCacheSample), Opts);
+    Assert.AreEqual<Int64>(Before.Misses + 1, Cache.Stats.Misses);
+    Assert.AreEqual<Int64>(Before.Hits, Cache.Stats.Hits);
+  finally
+    Cache.Free;
+  end;
+end;
+
+procedure TRttiCacheTests.SecondGet_SameOptions_Hits;
+var
+  Cache: TTomlRttiCache;
+  Opts: TTomlEnumerationOptions;
+  Before: TTomlRttiCacheStats;
+begin
+  Cache := TTomlRttiCache.Create;
+  try
+    Opts := MakeOptions(tmcSnake);
+    Cache.GetMembers(TypeInfo(TCacheSample), Opts);
+    Before := Cache.Stats;
+    Cache.GetMembers(TypeInfo(TCacheSample), Opts);
+    Assert.AreEqual<Int64>(Before.Hits + 1, Cache.Stats.Hits);
+    Assert.AreEqual<Int64>(Before.Misses, Cache.Stats.Misses);
+  finally
+    Cache.Free;
+  end;
+end;
+
+procedure TRttiCacheTests.DifferentCase_Misses;
+var
+  Cache: TTomlRttiCache;
+  OptsA, OptsB: TTomlEnumerationOptions;
+  Before: TTomlRttiCacheStats;
+begin
+  Cache := TTomlRttiCache.Create;
+  try
+    OptsA := MakeOptions(tmcSnake);
+    OptsB := MakeOptions(tmcCamel);
+    Cache.GetMembers(TypeInfo(TCacheSample), OptsA);
+    Before := Cache.Stats;
+    Cache.GetMembers(TypeInfo(TCacheSample), OptsB);
+    Assert.AreEqual<Int64>(Before.Misses + 1, Cache.Stats.Misses);
+  finally
+    Cache.Free;
+  end;
+end;
+
+procedure TRttiCacheTests.DifferentVisibility_Misses;
+var
+  Cache: TTomlRttiCache;
+  OptsA, OptsB: TTomlEnumerationOptions;
+  Before: TTomlRttiCacheStats;
+begin
+  Cache := TTomlRttiCache.Create;
+  try
+    OptsA := MakeOptions(tmcSnake);
+    OptsB := MakeOptions(tmcSnake);
+    OptsB.Visibility := [mvPrivate];
+    Cache.GetMembers(TypeInfo(TCacheSample), OptsA);
+    Before := Cache.Stats;
+    Cache.GetMembers(TypeInfo(TCacheSample), OptsB);
+    Assert.AreEqual<Int64>(Before.Misses + 1, Cache.Stats.Misses);
+  finally
+    Cache.Free;
+  end;
+end;
+
+procedure TRttiCacheTests.InvalidateAll_ForcesMiss;
+var
+  Cache: TTomlRttiCache;
+  Opts: TTomlEnumerationOptions;
+  Before: TTomlRttiCacheStats;
+begin
+  Cache := TTomlRttiCache.Create;
+  try
+    Opts := MakeOptions(tmcSnake);
+    Cache.GetMembers(TypeInfo(TCacheSample), Opts);
+    Cache.InvalidateAll;
+    Before := Cache.Stats;
+    Cache.GetMembers(TypeInfo(TCacheSample), Opts);
+    Assert.AreEqual<Int64>(Before.Misses + 1, Cache.Stats.Misses);
+  finally
+    Cache.Free;
+  end;
+end;
+
+procedure TRttiCacheTests.Stats_HitsAndMissesCounted;
+var
+  Cache: TTomlRttiCache;
+  Opts: TTomlEnumerationOptions;
+  I: Integer;
+begin
+  Cache := TTomlRttiCache.Create;
+  try
+    Opts := MakeOptions(tmcSnake);
+    for I := 1 to 5 do
+      Cache.GetMembers(TypeInfo(TCacheSample), Opts);
+    Assert.AreEqual<Int64>(1, Cache.Stats.Misses);
+    Assert.AreEqual<Int64>(4, Cache.Stats.Hits);
+  finally
+    Cache.Free;
+  end;
+end;
+
+initialization
+  TDUnitX.RegisterTestFixture(TRttiCacheTests);
+
+end.

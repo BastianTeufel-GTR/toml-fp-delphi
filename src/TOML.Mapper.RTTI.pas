@@ -20,6 +20,10 @@ uses
   System.Character,
   System.Rtti,
   System.TypInfo,
+  System.SyncObjs,
+  System.Hash,
+  System.Generics.Defaults,
+  System.Generics.Collections,
   TOML.Mapper.Types,
   TOML.Mapper.Attributes;
 
@@ -96,6 +100,42 @@ type
 function EnumerateMembers(ATypeInfo: PTypeInfo;
                           const AOptions: TTomlEnumerationOptions)
                           : TArray<TTomlMemberDescriptor>;
+
+{ ---- RTTI cache ---- }
+
+type
+  TTomlRttiCacheStats = record
+    Hits:   Int64;
+    Misses: Int64;
+  end;
+
+  /// <summary>
+  /// Thread-safe (MRSW) cache of EnumerateMembers results keyed by
+  /// (PTypeInfo, fingerprint of TTomlEnumerationOptions).
+  /// </summary>
+  TTomlRttiCache = class
+  public
+    type
+      TKey = record
+        Info:        Pointer;     { PTypeInfo }
+        Fingerprint: Cardinal;
+      end;
+  private
+    var
+      FLock:    TLightweightMREW;
+      FEntries: TDictionary<TKey, TArray<TTomlMemberDescriptor>>;
+      FHits:    Int64;
+      FMisses:  Int64;
+    function ComputeFingerprint(const AOptions: TTomlEnumerationOptions): Cardinal;
+  public
+    constructor Create;
+    destructor  Destroy; override;
+    function    GetMembers(ATypeInfo: PTypeInfo;
+                           const AOptions: TTomlEnumerationOptions)
+                           : TArray<TTomlMemberDescriptor>;
+    procedure   InvalidateAll;
+    function    Stats: TTomlRttiCacheStats;
+  end;
 
 implementation
 
@@ -365,6 +405,107 @@ begin
   finally
     Ctx.Free;
   end;
+end;
+
+{ ---- TTomlRttiCache ---- }
+
+type
+  TKeyEqualityComparer = class(TEqualityComparer<TTomlRttiCache.TKey>)
+  public
+    function Equals(const Left, Right: TTomlRttiCache.TKey): Boolean; override;
+    function GetHashCode(const Value: TTomlRttiCache.TKey): Integer; override;
+  end;
+
+function TKeyEqualityComparer.Equals(const Left, Right: TTomlRttiCache.TKey): Boolean;
+begin
+  Result := (Left.Info = Right.Info) and (Left.Fingerprint = Right.Fingerprint);
+end;
+
+function TKeyEqualityComparer.GetHashCode(const Value: TTomlRttiCache.TKey): Integer;
+begin
+  Result := Integer(THashBobJenkins.GetHashValue(Value, SizeOf(Value), 0));
+end;
+
+constructor TTomlRttiCache.Create;
+begin
+  inherited Create;
+  FEntries := TDictionary<TKey, TArray<TTomlMemberDescriptor>>.Create(
+    TKeyEqualityComparer.Create);
+end;
+
+destructor TTomlRttiCache.Destroy;
+begin
+  FEntries.Free;
+  inherited;
+end;
+
+function TTomlRttiCache.ComputeFingerprint(
+  const AOptions: TTomlEnumerationOptions): Cardinal;
+var
+  Buf: array[0..7] of Cardinal;
+  S: string;
+begin
+  Buf[0] := Cardinal(Ord(AOptions.MembersSet));
+  Buf[1] := Cardinal(Byte(AOptions.Visibility));
+  Buf[2] := Cardinal(Ord(AOptions.IgnoreFieldPrefix));
+  Buf[3] := Cardinal(Ord(AOptions.MemberCase));
+  Buf[4] := Cardinal(NativeUInt(Pointer(@AOptions.CustomCase)) and $FFFFFFFF);
+  Buf[5] := 0;
+  for S in AOptions.IgnoreMembers do
+    Buf[5] := Buf[5] xor Cardinal(THashBobJenkins.GetHashValue(S));
+  Buf[6] := 0;
+  Buf[7] := 0;
+  Result := Cardinal(THashBobJenkins.GetHashValue(Buf, SizeOf(Buf), 0));
+end;
+
+function TTomlRttiCache.GetMembers(ATypeInfo: PTypeInfo;
+  const AOptions: TTomlEnumerationOptions): TArray<TTomlMemberDescriptor>;
+var
+  Key: TKey;
+  Found: Boolean;
+begin
+  Key.Info := ATypeInfo;
+  Key.Fingerprint := ComputeFingerprint(AOptions);
+
+  FLock.BeginRead;
+  try
+    Found := FEntries.TryGetValue(Key, Result);
+  finally
+    FLock.EndRead;
+  end;
+
+  if Found then
+  begin
+    TInterlocked.Increment(FHits);
+    Exit;
+  end;
+
+  Result := EnumerateMembers(ATypeInfo, AOptions);
+
+  FLock.BeginWrite;
+  try
+    if not FEntries.ContainsKey(Key) then
+      FEntries.Add(Key, Result);
+  finally
+    FLock.EndWrite;
+  end;
+  TInterlocked.Increment(FMisses);
+end;
+
+procedure TTomlRttiCache.InvalidateAll;
+begin
+  FLock.BeginWrite;
+  try
+    FEntries.Clear;
+  finally
+    FLock.EndWrite;
+  end;
+end;
+
+function TTomlRttiCache.Stats: TTomlRttiCacheStats;
+begin
+  Result.Hits   := TInterlocked.Read(FHits);
+  Result.Misses := TInterlocked.Read(FMisses);
 end;
 
 end.
