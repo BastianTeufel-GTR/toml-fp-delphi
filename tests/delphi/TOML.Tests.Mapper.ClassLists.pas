@@ -13,7 +13,7 @@ interface
 uses
   DUnitX.TestFramework,
   System.SysUtils, System.Generics.Collections,
-  TOML, TOML.Types, TOML.Mapper, TOML.Mapper.Attributes;
+  TOML, TOML.Types, TOML.Mapper, TOML.Mapper.Attributes, TOML.Mapper.Types;
 
 type
   TServer = class
@@ -45,6 +45,14 @@ type
     destructor Destroy; override;
   end;
 
+  TAlwaysCluster = class
+  public
+    Name: string;
+    [TomlInclude(timAlways)]
+    Servers: TObjectList<TServer>;
+    // Note: NOT auto-constructed — Servers stays nil for this test
+  end;
+
   [TestFixture]
   TClassListsTests = class
   public
@@ -60,6 +68,13 @@ type
     [Test]
     [Ignore('Read path added in Task 7')]
     procedure TArrayOfClass_RoundTrips;
+  end;
+
+  [TestFixture]
+  TClassListsNilGuardTests = class
+  public
+    [Test]
+    procedure NilObjectList_WithTimAlways_EmitsEmptyArray;
   end;
 
 implementation
@@ -235,7 +250,31 @@ begin
   end;
 end;
 
+procedure TClassListsNilGuardTests.NilObjectList_WithTimAlways_EmitsEmptyArray;
+var
+  C: TAlwaysCluster;
+  T: TTOMLTable;
+  V: TTOMLValue;
+begin
+  C := TAlwaysCluster.Create;
+  try
+    C.Name := 'n';
+    // Servers is nil — must not crash, must emit empty array
+    T := TTomlMapper.ObjectToToml(C);
+    try
+      Assert.IsTrue(T.TryGetValue('servers', V));
+      Assert.IsTrue(V is TTOMLArray);
+      Assert.AreEqual<Int64>(0, TTOMLArray(V).Count);
+    finally
+      T.Free;
+    end;
+  finally
+    C.Free;
+  end;
+end;
+
 initialization
   TDUnitX.RegisterTestFixture(TClassListsTests);
+  TDUnitX.RegisterTestFixture(TClassListsNilGuardTests);
 
 end.

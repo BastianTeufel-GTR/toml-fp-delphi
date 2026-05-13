@@ -545,6 +545,8 @@ var
   Sub:     TTOMLTable;
 begin
   Inline_ := IsTomlInlineRequested(AMember);
+  if AList = nil then
+    Exit(TTOMLArray.Create);
   Ctx := TRttiContext.Create;
   try
     RType  := Ctx.GetType(AList.ClassInfo);
