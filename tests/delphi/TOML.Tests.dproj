@@ -74,6 +74,7 @@
         <DCCReference Include="TOML.Tests.MultilineStrings.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.Exceptions.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.Errors.pas"/>
+        <DCCReference Include="TOML.Tests.Mapper.Attributes.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>
