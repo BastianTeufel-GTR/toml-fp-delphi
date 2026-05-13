@@ -36,6 +36,7 @@ uses
   TOML.Tests.Mapper.ContainerKind in 'TOML.Tests.Mapper.ContainerKind.pas',
   TOML.Tests.Mapper.InlineAttr in 'TOML.Tests.Mapper.InlineAttr.pas',
   TOML.Tests.Mapper.MemberEnumeration in 'TOML.Tests.Mapper.MemberEnumeration.pas',
+  TOML.Tests.Mapper.NestedRollback in 'TOML.Tests.Mapper.NestedRollback.pas',
   TOML.Tests.Mapper.Config in 'TOML.Tests.Mapper.Config.pas',
   TOML.Tests.Mapper.RttiCache in 'TOML.Tests.Mapper.RttiCache.pas',
   TOML.Tests.Mapper.Writer.Facade in 'TOML.Tests.Mapper.Writer.Facade.pas',

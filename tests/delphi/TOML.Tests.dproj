@@ -85,6 +85,7 @@
         <DCCReference Include="TOML.Tests.Mapper.ContainerKind.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.InlineAttr.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.MemberEnumeration.pas"/>
+        <DCCReference Include="TOML.Tests.Mapper.NestedRollback.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.Config.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.RttiCache.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.Writer.Facade.pas"/>
