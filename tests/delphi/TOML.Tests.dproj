@@ -81,6 +81,7 @@
         <DCCReference Include="TOML.Tests.Mapper.Errors.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.Attributes.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.CaseConversion.pas"/>
+        <DCCReference Include="TOML.Tests.Mapper.ClassLists.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.ContainerKind.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.InlineAttr.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.MemberEnumeration.pas"/>

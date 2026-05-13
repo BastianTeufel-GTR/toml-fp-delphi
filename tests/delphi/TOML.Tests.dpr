@@ -32,6 +32,7 @@ uses
   TOML.Tests.Mapper.Errors in 'TOML.Tests.Mapper.Errors.pas',
   TOML.Tests.Mapper.Attributes in 'TOML.Tests.Mapper.Attributes.pas',
   TOML.Tests.Mapper.CaseConversion in 'TOML.Tests.Mapper.CaseConversion.pas',
+  TOML.Tests.Mapper.ClassLists in 'TOML.Tests.Mapper.ClassLists.pas',
   TOML.Tests.Mapper.ContainerKind in 'TOML.Tests.Mapper.ContainerKind.pas',
   TOML.Tests.Mapper.InlineAttr in 'TOML.Tests.Mapper.InlineAttr.pas',
   TOML.Tests.Mapper.MemberEnumeration in 'TOML.Tests.Mapper.MemberEnumeration.pas',

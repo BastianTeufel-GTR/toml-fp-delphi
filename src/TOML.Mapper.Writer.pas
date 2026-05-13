@@ -79,6 +79,18 @@ type
                             const AMember: TTomlMemberDescriptor;
                             AConfig: ITomlMapperConfig;
                             const APath: string): TTOMLValue;
+    /// <summary>Serialize a TArray&lt;TFoo&gt; (where TFoo is a class) as a
+    /// TTOMLArray of TTOMLTable values. Respects [TomlInline] on the member.</summary>
+    function MakeClassArrayValue(const AValue: TValue;
+                                 const AMember: TTomlMemberDescriptor;
+                                 AConfig: ITomlMapperConfig;
+                                 const APath: string): TTOMLValue;
+    /// <summary>Serialize a TObjectList&lt;TFoo&gt; or TList&lt;TFoo&gt; as a
+    /// TTOMLArray of TTOMLTable values. Respects [TomlInline] on the member.</summary>
+    function MakeObjectListValue(AList: TObject;
+                                 const AMember: TTomlMemberDescriptor;
+                                 AConfig: ITomlMapperConfig;
+                                 const APath: string): TTOMLValue;
     /// <summary>Return True when AValue equals the zero/default for its kind.</summary>
     function IsDefaultValue(const AValue: TValue): Boolean;
     /// <summary>Return True when AValue is an empty string, nil object, or empty array.</summary>
@@ -320,7 +332,17 @@ begin
         string(AValue.AsType<WideChar>), tssBasic);
 
     tkDynArray:
-      Result := MakeArrayValue(AValue, AMember, AConfig, APath);
+      begin
+        if AMember.RttiField <> nil then
+          MemberType := AMember.RttiField.FieldType
+        else
+          MemberType := AMember.RttiProp.PropertyType;
+        if (MemberType is TRttiDynamicArrayType) and
+           (TRttiDynamicArrayType(MemberType).ElementType.TypeKind = tkClass) then
+          Result := MakeClassArrayValue(AValue, AMember, AConfig, APath)
+        else
+          Result := MakeArrayValue(AValue, AMember, AConfig, APath);
+      end;
 
     tkSet:
       Result := MakeSetValue(AValue, AMember, AConfig);
@@ -337,10 +359,12 @@ begin
         case ClassContainerKind(MemberType) of
           tckPlainClass:
             Result := MakeClassValue(AValue.AsObject, AMember, AConfig, APath);
+          tckObjectList, tckList:
+            Result := MakeObjectListValue(AValue.AsObject, AMember, AConfig, APath);
         else
           raise ETomlMapperException.Create(
-            'Container class kind not yet supported (Task 2): ' +
-            AMember.RawName, APath);
+            'Container kind not yet supported (Task 6): ' + AMember.RawName,
+            APath);
         end;
       end;
   else
@@ -472,6 +496,83 @@ begin
   if AObject = nil then
     Exit(TTOMLTable.Create(Inline_));
   Result := WriteObject(AObject, AConfig, FCache, Inline_);
+  if APath = '' then ;
+end;
+
+function TTomlWriter.MakeClassArrayValue(const AValue: TValue;
+  const AMember: TTomlMemberDescriptor; AConfig: ITomlMapperConfig;
+  const APath: string): TTOMLValue;
+var
+  Arr:     TTOMLArray;
+  I:       Integer;
+  Item:    TObject;
+  Inline_: Boolean;
+  Sub:     TTOMLTable;
+begin
+  Inline_ := IsTomlInlineRequested(AMember);
+  Arr := TTOMLArray.Create;
+  try
+    for I := 0 to AValue.GetArrayLength - 1 do
+    begin
+      Item := AValue.GetArrayElement(I).AsObject;
+      if Item = nil then
+        Sub := TTOMLTable.Create(Inline_)
+      else
+        Sub := WriteObject(Item, AConfig, FCache, Inline_);
+      Arr.Add(Sub);
+    end;
+  except
+    Arr.Free;
+    raise;
+  end;
+  Result := Arr;
+  if APath = '' then ;
+end;
+
+function TTomlWriter.MakeObjectListValue(AList: TObject;
+  const AMember: TTomlMemberDescriptor; AConfig: ITomlMapperConfig;
+  const APath: string): TTOMLValue;
+var
+  Ctx:     TRttiContext;
+  RType:   TRttiType;
+  CountP:  TRttiProperty;
+  Items:   TRttiIndexedProperty;
+  Count_:  Integer;
+  I:       Integer;
+  Item:    TObject;
+  Inline_: Boolean;
+  Arr:     TTOMLArray;
+  Sub:     TTOMLTable;
+begin
+  Inline_ := IsTomlInlineRequested(AMember);
+  Ctx := TRttiContext.Create;
+  try
+    RType  := Ctx.GetType(AList.ClassInfo);
+    CountP := RType.GetProperty('Count');
+    Items  := RType.GetIndexedProperty('Items');
+    if (CountP = nil) or (Items = nil) then
+      raise ETomlMapperException.Create(
+        'List type ' + RType.Name + ' lacks Count/Items', APath);
+    Count_ := CountP.GetValue(AList).AsInteger;
+    Arr := TTOMLArray.Create;
+    try
+      for I := 0 to Count_ - 1 do
+      begin
+        Item := Items.GetValue(AList, [I]).AsObject;
+        if Item = nil then
+          Sub := TTOMLTable.Create(Inline_)
+        else
+          Sub := WriteObject(Item, AConfig, FCache, Inline_);
+        Arr.Add(Sub);
+      end;
+    except
+      Arr.Free;
+      raise;
+    end;
+    Result := Arr;
+  finally
+    Ctx.Free;
+  end;
   if APath = '' then ;
 end;
 
