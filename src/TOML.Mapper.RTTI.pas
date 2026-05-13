@@ -18,6 +18,7 @@ uses
   System.SysUtils,
   System.Classes,
   System.Character,
+  System.Rtti,
   TOML.Mapper.Types;
 
 { ---- Case conversion ---- }
@@ -46,6 +47,21 @@ function PascalToScreamingSnake(const AName: string): string;
 /// <summary>Apply a casing strategy. When ACase = tmcCustom, ACustom must be assigned.</summary>
 function ApplyCase(const AName: string; ACase: TTomlMemberCase;
                    const ACustom: TCaseFunc): string;
+
+{ ---- Attribute lookup ---- }
+
+type
+  /// <summary>Generic attribute lookup helpers. Wraps generic methods as class
+  ///   functions because Delphi does not support standalone generic functions.</summary>
+  TTomlAttr = class
+  public
+    /// <summary>Find the first attribute of type T in a flat array. Returns nil if not found.</summary>
+    class function Find<T: TCustomAttribute>(const AAttrs: TArray<TCustomAttribute>): T; overload; static;
+    /// <summary>Find the first attribute of type T on an RTTI object. Returns nil if not found.</summary>
+    class function Find<T: TCustomAttribute>(AObject: TRttiObject): T; overload; static;
+    /// <summary>Return all attributes of type T on an RTTI object. Returns empty array if none.</summary>
+    class function FindAll<T: TCustomAttribute>(AObject: TRttiObject): TArray<T>; static;
+  end;
 
 implementation
 
@@ -159,6 +175,33 @@ begin
   else
     Result := AName;
   end;
+end;
+
+{ TTomlAttr }
+
+class function TTomlAttr.Find<T>(const AAttrs: TArray<TCustomAttribute>): T;
+var
+  A: TCustomAttribute;
+begin
+  for A in AAttrs do
+    if A is T then
+      Exit(T(A));
+  Result := nil;
+end;
+
+class function TTomlAttr.Find<T>(AObject: TRttiObject): T;
+begin
+  Result := Find<T>(AObject.GetAttributes);
+end;
+
+class function TTomlAttr.FindAll<T>(AObject: TRttiObject): TArray<T>;
+var
+  A: TCustomAttribute;
+begin
+  Result := nil;
+  for A in AObject.GetAttributes do
+    if A is T then
+      Result := Result + [T(A)];
 end;
 
 end.

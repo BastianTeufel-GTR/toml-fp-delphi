@@ -95,12 +95,19 @@ type
     [Test] procedure Class_Attributes_DiscoverableViaRtti;
     [Test] procedure Field_Attributes_DiscoverableViaRtti;
     [Test] procedure Method_Attributes_DiscoverableViaRtti;
+
+    [Test] procedure FindAttribute_OnArray_ReturnsTypedInstance;
+    [Test] procedure FindAttribute_OnArray_Missing_ReturnsNil;
+    [Test] procedure FindAttribute_OnRttiObject_Class_Returns;
+    [Test] procedure FindAttribute_OnRttiObject_Field_Returns;
+    [Test] procedure FindAttributes_ReturnsAllMatching;
   end;
 
 implementation
 
 uses
-  System.SysUtils;
+  System.SysUtils,
+  TOML.Mapper.RTTI;
 
 { TDecoratedSample }
 
@@ -313,6 +320,87 @@ begin
     Assert.IsNotNull(
       TAttrHelper.Find<TomlGetterAttribute>(M.GetAttributes),
       'TomlGetter missing on DoGet');
+  finally
+    Ctx.Free;
+  end;
+end;
+
+{ TTomlAttr lookup tests }
+
+procedure TTomlMapperAttributeTests.FindAttribute_OnArray_ReturnsTypedInstance;
+var
+  Attrs: TArray<TCustomAttribute>;
+  A1: TomlPropertyAttribute;
+  Found: TomlPropertyAttribute;
+begin
+  A1 := TomlPropertyAttribute.Create('x');
+  try
+    Attrs := [A1];
+    Found := TTomlAttr.Find<TomlPropertyAttribute>(Attrs);
+    Assert.AreSame(A1, Found);
+  finally
+    A1.Free;
+  end;
+end;
+
+procedure TTomlMapperAttributeTests.FindAttribute_OnArray_Missing_ReturnsNil;
+var
+  Attrs: TArray<TCustomAttribute>;
+begin
+  Attrs := [];
+  Assert.IsNull(TTomlAttr.Find<TomlPropertyAttribute>(Attrs));
+end;
+
+procedure TTomlMapperAttributeTests.FindAttribute_OnRttiObject_Class_Returns;
+var
+  Ctx: TRttiContext;
+  T: TRttiType;
+  Naming: TomlNamingAttribute;
+begin
+  Ctx := TRttiContext.Create;
+  try
+    T := Ctx.GetType(TDecoratedSample);
+    Naming := TTomlAttr.Find<TomlNamingAttribute>(T);
+    Assert.IsNotNull(Naming);
+    Assert.AreEqual(Ord(tmcSnake), Ord(Naming.&Case));
+  finally
+    Ctx.Free;
+  end;
+end;
+
+procedure TTomlMapperAttributeTests.FindAttribute_OnRttiObject_Field_Returns;
+var
+  Ctx: TRttiContext;
+  T: TRttiType;
+  F: TRttiField;
+  Prop: TomlPropertyAttribute;
+begin
+  Ctx := TRttiContext.Create;
+  try
+    T := Ctx.GetType(TDecoratedSample);
+    F := T.GetField('FieldA');
+    Prop := TTomlAttr.Find<TomlPropertyAttribute>(F);
+    Assert.IsNotNull(Prop);
+    Assert.AreEqual('renamed', Prop.Name);
+  finally
+    Ctx.Free;
+  end;
+end;
+
+procedure TTomlMapperAttributeTests.FindAttributes_ReturnsAllMatching;
+var
+  Ctx: TRttiContext;
+  T: TRttiType;
+  F: TRttiField;
+  All: TArray<TomlCommentAttribute>;
+begin
+  Ctx := TRttiContext.Create;
+  try
+    T := Ctx.GetType(TDecoratedSample);
+    F := T.GetField('FieldC');
+    All := TTomlAttr.FindAll<TomlCommentAttribute>(F);
+    Assert.AreEqual(1, Integer(Length(All)));
+    Assert.AreEqual('big text', All[0].Text);
   finally
     Ctx.Free;
   end;
