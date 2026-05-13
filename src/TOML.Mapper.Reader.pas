@@ -68,6 +68,16 @@ type
                             const AMember: TTomlMemberDescriptor;
                             AConfig: ITomlMapperConfig; AInstance: TObject;
                             const APath: string): TValue;
+    function ListOwnsObjects(AList: TObject): Boolean;
+    function ReadClassArrayValue(AToml: TTOMLValue; ATarget: TRttiType;
+                                 const AMember: TTomlMemberDescriptor;
+                                 AConfig: ITomlMapperConfig;
+                                 const APath: string): TValue;
+    function ReadObjectListValue(AToml: TTOMLValue; ATarget: TRttiType;
+                                 const AMember: TTomlMemberDescriptor;
+                                 AConfig: ITomlMapperConfig;
+                                 AInstance: TObject;
+                                 const APath: string): TValue;
   public
     procedure PopulateObject(AObject: TObject;
                              ATable: TTOMLTable;
@@ -589,6 +599,125 @@ begin
   Result := TValue.From<TObject>(ChildObj);
 end;
 
+function TTomlReader.ListOwnsObjects(AList: TObject): Boolean;
+var
+  Ctx: TRttiContext;
+  P:   TRttiProperty;
+begin
+  Ctx := TRttiContext.Create;
+  try
+    P := Ctx.GetType(AList.ClassInfo).GetProperty('OwnsObjects');
+    Result := (P <> nil) and P.GetValue(AList).AsBoolean;
+  finally
+    Ctx.Free;
+  end;
+end;
+
+function TTomlReader.ReadClassArrayValue(AToml: TTOMLValue; ATarget: TRttiType;
+  const AMember: TTomlMemberDescriptor; AConfig: ITomlMapperConfig;
+  const APath: string): TValue;
+var
+  Src:       TTOMLArray;
+  ElemRT:    TRttiType;
+  ElemClass: TClass;
+  Elems:     array of TValue;
+  I:         Integer;
+  Obj:       TObject;
+  ItemTab:   TTOMLValue;
+begin
+  if not (AToml is TTOMLArray) then
+    raise ETomlMapperException.Create('Expected array at ' + APath, APath);
+  Src       := TTOMLArray(AToml);
+  ElemRT    := TRttiDynamicArrayType(ATarget).ElementType;
+  ElemClass := TRttiInstanceType(ElemRT).MetaclassType;
+  SetLength(Elems, Src.Count);
+  for I := 0 to Src.Count - 1 do
+  begin
+    ItemTab := Src.Items[I];
+    if not (ItemTab is TTOMLTable) then
+      raise ETomlMapperException.Create(
+        'Expected table in class array at ' +
+        APath + '[' + IntToStr(I) + ']',
+        APath + '[' + IntToStr(I) + ']');
+    Obj := CreateAutoInstance(ElemClass);
+    PopulateObject(Obj, TTOMLTable(ItemTab), AConfig, FCache);
+    Elems[I] := TValue.From<TObject>(Obj);
+  end;
+  Result := TValue.FromArray(ATarget.Handle, Elems);
+  if AMember.RawName = '' then ;
+end;
+
+function TTomlReader.ReadObjectListValue(AToml: TTOMLValue; ATarget: TRttiType;
+  const AMember: TTomlMemberDescriptor; AConfig: ITomlMapperConfig;
+  AInstance: TObject; const APath: string): TValue;
+var
+  Src:       TTOMLArray;
+  Ctx:       TRttiContext;
+  RType:     TRttiType;
+  ListObj:   TObject;
+  ClearM:    TRttiMethod;
+  AddM:      TRttiMethod;
+  ItemRT:    TRttiType;
+  ItemKind:  TClass;
+  I:         Integer;
+  Obj:       TObject;
+  ItemTab:   TTOMLValue;
+  ExistingV: TValue;
+  Idx:       Integer;
+begin
+  if not (AToml is TTOMLArray) then
+    raise ETomlMapperException.Create('Expected array at ' + APath, APath);
+  Src := TTOMLArray(AToml);
+
+  if AMember.RttiField <> nil then
+    ExistingV := AMember.RttiField.GetValue(AInstance)
+  else
+    ExistingV := AMember.RttiProp.GetValue(AInstance);
+  ListObj := ExistingV.AsObject;
+  if ListObj = nil then
+    raise ETomlMapperException.Create(
+      'List "' + AMember.RawName +
+      '" must be pre-constructed (auto-create unsupported for TObjectList/TList)',
+      APath);
+
+  Ctx := TRttiContext.Create;
+  try
+    RType  := Ctx.GetType(ListObj.ClassInfo);
+    ClearM := RType.GetMethod('Clear');
+    AddM   := RType.GetMethod('Add');
+    if (ClearM = nil) or (AddM = nil) then
+      raise ETomlMapperException.Create(
+        'List type ' + RType.Name + ' lacks Clear/Add', APath);
+    ClearM.Invoke(ListObj, []);
+
+    ItemRT   := AddM.GetParameters[0].ParamType;
+    ItemKind := TRttiInstanceType(ItemRT).MetaclassType;
+
+    for I := 0 to Src.Count - 1 do
+    begin
+      ItemTab := Src.Items[I];
+      if not (ItemTab is TTOMLTable) then
+        raise ETomlMapperException.Create(
+          'Expected table at ' + APath + '[' + IntToStr(I) + ']',
+          APath + '[' + IntToStr(I) + ']');
+      Obj := CreateAutoInstance(ItemKind);
+      PopulateObject(Obj, TTOMLTable(ItemTab), AConfig, FCache);
+      AddM.Invoke(ListObj, [Obj]);
+      // If the list owns its items, remove from rollback tracker to avoid
+      // double-free if a subsequent member/item raises.
+      if ListOwnsObjects(ListObj) and (FAutoCreated <> nil) then
+      begin
+        Idx := FAutoCreated.IndexOf(Obj);
+        if Idx >= 0 then
+          FAutoCreated.Delete(Idx);
+      end;
+    end;
+  finally
+    Ctx.Free;
+  end;
+  Result := TValue.From<TObject>(ListObj);
+end;
+
 procedure TTomlReader.PopulateObject(AObject: TObject; ATable: TTOMLTable;
   AConfig: ITomlMapperConfig; ACache: TTomlRttiCache);
 var
@@ -644,10 +773,24 @@ begin
         Continue;
       end;
       Target := MemberType(Member);
-      if (Target.TypeKind = tkClass) and
-         (ClassContainerKind(Target) = tckPlainClass) then
-        Value := ReadClassValue(Toml, Target, Member, AConfig,
-                                AObject, Member.Key)
+      if Target.TypeKind = tkClass then
+      begin
+        case ClassContainerKind(Target) of
+          tckPlainClass:
+            Value := ReadClassValue(Toml, Target, Member, AConfig,
+                                    AObject, Member.Key);
+          tckObjectList, tckList:
+            Value := ReadObjectListValue(Toml, Target, Member, AConfig,
+                                         AObject, Member.Key);
+        else
+          raise ETomlMapperException.Create(
+            'Container kind not yet supported (Task 7): ' + Member.RawName,
+            Member.Key);
+        end;
+      end
+      else if (Target.TypeKind = tkDynArray) and
+              (TRttiDynamicArrayType(Target).ElementType.TypeKind = tkClass) then
+        Value := ReadClassArrayValue(Toml, Target, Member, AConfig, Member.Key)
       else
         Value := ReadMemberValue(Toml, Target, Member, AConfig, Member.Key);
       SetMemberValue(Member, AObject, Value);

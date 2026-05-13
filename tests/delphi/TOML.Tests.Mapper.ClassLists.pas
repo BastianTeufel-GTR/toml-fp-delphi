@@ -63,10 +63,8 @@ type
     [Test]
     procedure TArrayOfClass_EmittedAsArrayOfTables;
     [Test]
-    [Ignore('Read path added in Task 7')]
     procedure ObjectList_RoundTrips;
     [Test]
-    [Ignore('Read path added in Task 7')]
     procedure TArrayOfClass_RoundTrips;
   end;
 
