@@ -35,6 +35,9 @@ type
                             const APath: string): TValue;
     function ReadStringValue(AToml: TTOMLValue; ATarget: TRttiType;
                              const APath: string): TValue;
+    function ReadEnumValue(AToml: TTOMLValue; ATarget: TRttiType;
+                           const AMember: TTomlMemberDescriptor;
+                           const APath: string): TValue;
     function ReadMemberValue(AToml: TTOMLValue;
                              ATarget: TRttiType;
                              const AMember: TTomlMemberDescriptor;
@@ -226,6 +229,57 @@ begin
     'Unsupported string target type ' + ATarget.Name, APath);
 end;
 
+function TTomlReader.ReadEnumValue(AToml: TTOMLValue; ATarget: TRttiType;
+  const AMember: TTomlMemberDescriptor; const APath: string): TValue;
+var
+  TD: PTypeData;
+  Ord_: Integer;
+  Name: string;
+  Names: TomlEnumNamesAttribute;
+  AltNames: TArray<string>;
+  I: Integer;
+begin
+  TD := GetTypeData(ATarget.Handle);
+
+  if AToml is TTOMLInteger then
+  begin
+    Ord_ := TTOMLInteger(AToml).Value;
+    if (Ord_ < TD^.MinValue) or (Ord_ > TD^.MaxValue) then
+      raise ETomlMapperException.Create(
+        'Enum ordinal ' + IntToStr(Ord_) + ' out of range', APath);
+    Result := TValue.FromOrdinal(ATarget.Handle, Ord_);
+    Exit;
+  end;
+
+  if AToml is TTOMLString then
+  begin
+    Name := TTOMLString(AToml).Value;
+    Ord_ := GetEnumValue(ATarget.Handle, Name);
+    if Ord_ < 0 then
+    begin
+      Names := TTomlAttr.Find<TomlEnumNamesAttribute>(AMember.Attributes);
+      if Names <> nil then
+      begin
+        AltNames := Names.Names.Split([',']);
+        for I := 0 to High(AltNames) do
+          if SameText(Trim(AltNames[I]), Name) then
+          begin
+            Ord_ := I + TD^.MinValue;
+            Break;
+          end;
+      end;
+    end;
+    if Ord_ < 0 then
+      raise ETomlMapperException.Create(
+        'Unknown enum value "' + Name + '" for ' + ATarget.Name, APath);
+    Result := TValue.FromOrdinal(ATarget.Handle, Ord_);
+    Exit;
+  end;
+
+  raise ETomlMapperException.Create(
+    'Expected TOML string or integer for enum at ' + APath, APath);
+end;
+
 function TTomlReader.ReadMemberValue(AToml: TTOMLValue; ATarget: TRttiType;
   const AMember: TTomlMemberDescriptor; AConfig: ITomlMapperConfig;
   const APath: string): TValue;
@@ -243,9 +297,7 @@ begin
            (TI = TypeInfo(WordBool)) or (TI = TypeInfo(LongBool)) then
           Result := ReadBooleanValue(AToml, ATarget, APath)
         else
-          raise ETomlMapperException.Create(
-            'Enum reader not yet implemented for ' +
-            string(TI^.Name), APath);
+          Result := ReadEnumValue(AToml, ATarget, AMember, APath);
       end;
 
     tkFloat:
