@@ -47,7 +47,8 @@ uses
   TOML.Tests.Mapper.Writer.Comments in 'TOML.Tests.Mapper.Writer.Comments.pas',
   TOML.Tests.Mapper.Writer.Facade2 in 'TOML.Tests.Mapper.Writer.Facade2.pas',
   TOML.Tests.Mapper.Reader.Facade in 'TOML.Tests.Mapper.Reader.Facade.pas',
-  TOML.Tests.Mapper.Reader.Integers in 'TOML.Tests.Mapper.Reader.Integers.pas';
+  TOML.Tests.Mapper.Reader.Integers in 'TOML.Tests.Mapper.Reader.Integers.pas',
+  TOML.Tests.Mapper.Reader.BoolFloat in 'TOML.Tests.Mapper.Reader.BoolFloat.pas';
 
 var
   Runner: ITestRunner;

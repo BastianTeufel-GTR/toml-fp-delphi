@@ -29,6 +29,10 @@ type
                              AInstance: TObject; const AValue: TValue);
     function ReadIntegerValue(AToml: TTOMLValue; ATarget: TRttiType;
                               const APath: string): TValue;
+    function ReadBooleanValue(AToml: TTOMLValue; ATarget: TRttiType;
+                              const APath: string): TValue;
+    function ReadFloatValue(AToml: TTOMLValue; ATarget: TRttiType;
+                            const APath: string): TValue;
     function ReadMemberValue(AToml: TTOMLValue;
                              ATarget: TRttiType;
                              const AMember: TTomlMemberDescriptor;
@@ -142,13 +146,71 @@ begin
     'Unsupported integer target type ' + ATarget.Name, APath);
 end;
 
+function TTomlReader.ReadBooleanValue(AToml: TTOMLValue; ATarget: TRttiType;
+  const APath: string): TValue;
+var
+  B: Boolean;
+  TI: PTypeInfo;
+begin
+  if not (AToml is TTOMLBoolean) then
+    raise ETomlMapperException.Create(
+      'Expected TOML boolean at ' + APath, APath);
+  B := TTOMLBoolean(AToml).Value;
+  TI := ATarget.Handle;
+  if TI = TypeInfo(Boolean)  then Exit(TValue.From<Boolean>(B));
+  if TI = TypeInfo(ByteBool) then Exit(TValue.From<ByteBool>(ByteBool(B)));
+  if TI = TypeInfo(WordBool) then Exit(TValue.From<WordBool>(WordBool(B)));
+  if TI = TypeInfo(LongBool) then Exit(TValue.From<LongBool>(LongBool(B)));
+  raise ETomlMapperException.Create(
+    'Unsupported boolean target type ' + ATarget.Name, APath);
+end;
+
+function TTomlReader.ReadFloatValue(AToml: TTOMLValue; ATarget: TRttiType;
+  const APath: string): TValue;
+var
+  D: Double;
+  TI: PTypeInfo;
+begin
+  if AToml is TTOMLFloat then
+    D := TTOMLFloat(AToml).Value
+  else if AToml is TTOMLInteger then
+    D := TTOMLInteger(AToml).Value
+  else
+    raise ETomlMapperException.Create(
+      'Expected TOML float or integer at ' + APath, APath);
+  TI := ATarget.Handle;
+  if TI = TypeInfo(Single)   then Exit(TValue.From<Single>(D));
+  if TI = TypeInfo(Double)   then Exit(TValue.From<Double>(D));
+  if TI = TypeInfo(Extended) then Exit(TValue.From<Extended>(D));
+  if TI = TypeInfo(Currency) then Exit(TValue.From<Currency>(Currency(D)));
+  raise ETomlMapperException.Create(
+    'Unsupported float target type ' + ATarget.Name, APath);
+end;
+
 function TTomlReader.ReadMemberValue(AToml: TTOMLValue; ATarget: TRttiType;
   const AMember: TTomlMemberDescriptor; AConfig: ITomlMapperConfig;
   const APath: string): TValue;
+var
+  TI: PTypeInfo;
 begin
   case ATarget.TypeKind of
     tkInteger, tkInt64:
       Result := ReadIntegerValue(AToml, ATarget, APath);
+
+    tkEnumeration:
+      begin
+        TI := ATarget.Handle;
+        if (TI = TypeInfo(Boolean)) or (TI = TypeInfo(ByteBool)) or
+           (TI = TypeInfo(WordBool)) or (TI = TypeInfo(LongBool)) then
+          Result := ReadBooleanValue(AToml, ATarget, APath)
+        else
+          raise ETomlMapperException.Create(
+            'Enum reader not yet implemented for ' +
+            string(TI^.Name), APath);
+      end;
+
+    tkFloat:
+      Result := ReadFloatValue(AToml, ATarget, APath);
   else
     raise ETomlMapperException.Create(
       'Unsupported target kind for ' + AMember.RawName +
