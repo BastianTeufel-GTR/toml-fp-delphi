@@ -38,6 +38,12 @@ type
     /// [TomlMultiline] attribute on the member descriptor.</summary>
     function MakeStringValue(const AValue: TValue;
                              const AMember: TTomlMemberDescriptor): TTOMLValue;
+    /// <summary>Convert a non-Boolean enumeration TValue to a TTOMLValue,
+    /// respecting [TomlEnumAsInt], [TomlEnumNames], and the global
+    /// EnumAsInt config flag.</summary>
+    function MakeEnumValue(const AValue: TValue;
+                           const AMember: TTomlMemberDescriptor;
+                           AConfig: ITomlMapperConfig): TTOMLValue;
     /// <summary>Dispatch a member TValue to the appropriate TTOMLValue factory.</summary>
     function MakeMemberValue(const AValue: TValue;
                              const AMember: TTomlMemberDescriptor;
@@ -130,6 +136,39 @@ begin
   Result := TTOMLString.Create(S, Style);
 end;
 
+function TTomlWriter.MakeEnumValue(const AValue: TValue;
+  const AMember: TTomlMemberDescriptor;
+  AConfig: ITomlMapperConfig): TTOMLValue;
+var
+  AsInt:    Boolean;
+  Names:    TomlEnumNamesAttribute;
+  AltNames: TArray<string>;
+  Ord_:     Integer;
+  Name:     string;
+begin
+  AsInt := AConfig.GetEnumAsInt
+        or (TTomlAttr.Find<TomlEnumAsIntAttribute>(AMember.Attributes) <> nil);
+
+  Ord_ := AValue.AsOrdinal;
+
+  if AsInt then
+    Exit(TTOMLInteger.Create(Ord_));
+
+  Names := TTomlAttr.Find<TomlEnumNamesAttribute>(AMember.Attributes);
+  if Names <> nil then
+  begin
+    AltNames := Names.Names.Split([',']);
+    if (Ord_ >= 0) and (Ord_ < Length(AltNames)) then
+      Name := AltNames[Ord_]
+    else
+      Name := GetEnumName(AValue.TypeInfo, Ord_);
+  end
+  else
+    Name := GetEnumName(AValue.TypeInfo, Ord_);
+
+  Result := TTOMLString.Create(Name, tssBasic);
+end;
+
 function TTomlWriter.MakeMemberValue(const AValue: TValue;
   const AMember: TTomlMemberDescriptor; AConfig: ITomlMapperConfig;
   const APath: string): TTOMLValue;
@@ -147,9 +186,7 @@ begin
            (TI = TypeInfo(WordBool)) or (TI = TypeInfo(LongBool)) then
           Result := TTOMLBoolean.Create(AValue.AsBoolean)
         else
-          raise ETomlMapperException.Create(
-            'Enum scalar writer not yet implemented for ' +
-            string(TI^.Name), APath);
+          Result := MakeEnumValue(AValue, AMember, AConfig);
       end;
 
     tkFloat:
