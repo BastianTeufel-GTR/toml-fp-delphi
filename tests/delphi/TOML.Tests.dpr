@@ -41,7 +41,8 @@ uses
   TOML.Tests.Mapper.Writer.Enums in 'TOML.Tests.Mapper.Writer.Enums.pas',
   TOML.Tests.Mapper.Writer.DateTime in 'TOML.Tests.Mapper.Writer.DateTime.pas',
   TOML.Tests.Mapper.Writer.Arrays in 'TOML.Tests.Mapper.Writer.Arrays.pas',
-  TOML.Tests.Mapper.Writer.MemberAttrs in 'TOML.Tests.Mapper.Writer.MemberAttrs.pas';
+  TOML.Tests.Mapper.Writer.MemberAttrs in 'TOML.Tests.Mapper.Writer.MemberAttrs.pas',
+  TOML.Tests.Mapper.Writer.IncludeMode in 'TOML.Tests.Mapper.Writer.IncludeMode.pas';
 
 var
   Runner: ITestRunner;
