@@ -97,6 +97,12 @@ type
                                  const AMember: TTomlMemberDescriptor;
                                  AConfig: ITomlMapperConfig;
                                  const APath: string): TTOMLValue;
+    /// <summary>Serialize a TDictionary&lt;string,V&gt; or TObjectDictionary&lt;string,V&gt;
+    /// as a nested TOML sub-table. Raises ETomlMapperException when keys are not strings.</summary>
+    function MakeDictionaryValue(ADict: TObject;
+                                 const AMember: TTomlMemberDescriptor;
+                                 AConfig: ITomlMapperConfig;
+                                 const APath: string): TTOMLValue;
     /// <summary>Return True when AValue equals the zero/default for its kind.</summary>
     function IsDefaultValue(const AValue: TValue): Boolean;
     /// <summary>Return True when AValue is an empty string, nil object, or empty array.</summary>
@@ -370,9 +376,11 @@ begin
             Result := MakeClassValue(AValue.AsObject, AMember, AConfig, APath);
           tckObjectList, tckList:
             Result := MakeObjectListValue(AValue.AsObject, AMember, AConfig, APath);
+          tckDictionary, tckObjectDictionary:
+            Result := MakeDictionaryValue(AValue.AsObject, AMember, AConfig, APath);
         else
           raise ETomlMapperException.Create(
-            'Container kind not yet supported (Task 6): ' + AMember.RawName,
+            'Container kind not yet supported: ' + AMember.RawName,
             APath);
         end;
       end;
@@ -605,6 +613,87 @@ begin
     Ctx.Free;
   end;
   if APath = '' then ;
+end;
+
+function TTomlWriter.MakeDictionaryValue(ADict: TObject;
+  const AMember: TTomlMemberDescriptor; AConfig: ITomlMapperConfig;
+  const APath: string): TTOMLValue;
+var
+  Ctx:          TRttiContext;
+  RType:        TRttiType;
+  GetEnumM:     TRttiMethod;
+  Enum:         TObject;
+  EnumRType:    TRttiType;
+  MoveNextM:    TRttiMethod;
+  CurrentP:     TRttiProperty;
+  Pair:         TValue;
+  PairRT:       TRttiType;
+  KeyFld:       TRttiField;
+  ValFld:       TRttiField;
+  KeyVal:       TValue;
+  ValVal:       TValue;
+  Sub:          TTOMLTable;
+  Inline_:      Boolean;
+  KStr:         string;
+  PseudoMember: TTomlMemberDescriptor;
+begin
+  Inline_ := IsTomlInlineRequested(AMember);
+  if ADict = nil then
+    Exit(TTOMLTable.Create(Inline_));
+
+  Sub := TTOMLTable.Create(Inline_);
+  try
+    Ctx := TRttiContext.Create;
+    try
+      RType    := Ctx.GetType(ADict.ClassInfo);
+      GetEnumM := RType.GetMethod('GetEnumerator');
+      if GetEnumM = nil then
+        raise ETomlMapperException.Create(
+          'Dictionary lacks GetEnumerator', APath);
+      Enum := GetEnumM.Invoke(ADict, []).AsObject;
+      try
+        EnumRType := Ctx.GetType(Enum.ClassInfo);
+        MoveNextM := EnumRType.GetMethod('MoveNext');
+        CurrentP  := EnumRType.GetProperty('Current');
+        if (MoveNextM = nil) or (CurrentP = nil) then
+          raise ETomlMapperException.Create(
+            'Dictionary enumerator lacks MoveNext/Current', APath);
+        while MoveNextM.Invoke(Enum, []).AsBoolean do
+        begin
+          Pair   := CurrentP.GetValue(Enum);
+          PairRT := Ctx.GetType(Pair.TypeInfo);
+          KeyFld := PairRT.GetField('Key');
+          ValFld := PairRT.GetField('Value');
+          if (KeyFld = nil) or (ValFld = nil) then
+            raise ETomlMapperException.Create(
+              'TPair record lacks Key/Value fields', APath);
+          KeyVal := KeyFld.GetValue(Pair.GetReferenceToRawData);
+          ValVal := ValFld.GetValue(Pair.GetReferenceToRawData);
+          if KeyVal.Kind <> tkUString then
+            raise ETomlMapperException.Create(
+              'Dictionary key must be string', APath);
+          KStr := KeyVal.AsString;
+
+          PseudoMember := AMember;
+          PseudoMember.RawName   := KStr;
+          PseudoMember.Key       := KStr;
+          PseudoMember.RttiField := ValFld;
+          PseudoMember.RttiProp  := nil;
+
+          Sub.Add(KStr, MakeScalarValue(ValVal, PseudoMember, AConfig,
+                                        APath + '.' + KStr));
+        end;
+      finally
+        Enum.Free;
+      end;
+    finally
+      Ctx.Free;
+    end;
+  except
+    Sub.Free;
+    raise;
+  end;
+  Result := Sub;
 end;
 
 function TTomlWriter.IsDefaultValue(const AValue: TValue): Boolean;
