@@ -23,6 +23,7 @@ uses
   TOML.Mapper.Config in '..\..\src\TOML.Mapper.Config.pas',
   TOML.Mapper.Writer in '..\..\src\TOML.Mapper.Writer.pas',
   TOML.Mapper.Reader in '..\..\src\TOML.Mapper.Reader.pas',
+  TOML.Mapper.Serializers.RTL in '..\..\src\TOML.Mapper.Serializers.RTL.pas',
   TOML.Mapper in '..\..\src\TOML.Mapper.pas',
   TOML.Tests.NestedKeys in 'TOML.Tests.NestedKeys.pas',
   TOML.Tests.Comments in 'TOML.Tests.Comments.pas',
@@ -70,7 +71,8 @@ uses
   TOML.Tests.Mapper.RoundTrip in 'TOML.Tests.Mapper.RoundTrip.pas',
   TOML.Tests.Mapper.SerializerInfra in 'TOML.Tests.Mapper.SerializerInfra.pas',
   TOML.Tests.Mapper.SerializerWrite in 'TOML.Tests.Mapper.SerializerWrite.pas',
-  TOML.Tests.Mapper.SerializerRead in 'TOML.Tests.Mapper.SerializerRead.pas';
+  TOML.Tests.Mapper.SerializerRead in 'TOML.Tests.Mapper.SerializerRead.pas',
+  TOML.Tests.Mapper.RTL.StringList in 'TOML.Tests.Mapper.RTL.StringList.pas';
 
 var
   Runner: ITestRunner;
