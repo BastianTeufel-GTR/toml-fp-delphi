@@ -127,6 +127,7 @@
         <DCCReference Include="TOML.Tests.Mapper.RTL.Guid.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.RTL.Bytes.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.RTL.TomlValue.pas"/>
+        <DCCReference Include="TOML.Tests.Mapper.InterfaceMember.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

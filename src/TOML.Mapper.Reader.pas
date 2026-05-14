@@ -1044,6 +1044,10 @@ var
   Serializer: TTomlCustomSerializer;
   Context:    ITomlDeserializerContext;
   ExistingV:  TValue;
+  FactoryAttr: TomlFactoryAttribute;
+  IfFactory:   TTomlFactory;
+  IfObj:       TObject;
+  IfRef:       IInterface;
 begin
   if AObject = nil then
     raise ETomlMapperException.Create('PopulateFromToml: AObject is nil', '');
@@ -1099,6 +1103,40 @@ begin
         else
           ExistingV := Member.RttiProp.GetValue(AObject);
         Value := Serializer.Deserialize(Toml, ExistingV, Context);
+      end
+      else if Target.TypeKind = tkInterface then
+      begin
+        FactoryAttr := TTomlAttr.Find<TomlFactoryAttribute>(Member.Attributes);
+        if (FactoryAttr = nil) or (FactoryAttr.FactoryClass = nil) or
+           not FactoryAttr.FactoryClass.InheritsFrom(TTomlFactory) then
+          raise ETomlMapperException.Create(
+            'Interface member "' + Member.RawName +
+            '" requires [TomlFactory(...)] for construction',
+            Member.Key);
+        if not (Toml is TTOMLTable) then
+          raise ETomlMapperException.Create(
+            'Interface member "' + Member.RawName +
+            '" expects TOML table', Member.Key);
+        IfFactory := GetFactoryInstance(TTomlFactoryClass(FactoryAttr.FactoryClass));
+        IfObj := IfFactory.Build(Target, Toml);
+        if IfObj = nil then
+          raise ETomlMapperException.Create(
+            'Factory returned nil for "' + Member.RawName + '"',
+            Member.Key);
+        PopulateObject(IfObj, TTOMLTable(Toml), AConfig, FCache);
+
+        // Convert TObject → IInterface using Target's interface GUID.
+        if not Supports(IfObj, TRttiInterfaceType(Target).GUID, IfRef) then
+        begin
+          IfObj.Free;
+          raise ETomlMapperException.Create(
+            'Factory-built object does not implement target interface for "' +
+            Member.RawName + '"', Member.Key);
+        end;
+        // Build a TValue typed to the exact interface TypeInfo (not IInterface).
+        TValue.Make(@IfRef, Target.Handle, Value);
+        SetMemberValue(Member, AObject, Value);
+        Continue;   // skip the fall-through SetMemberValue at the loop bottom
       end
       else if Target.TypeKind = tkClass then
       begin
