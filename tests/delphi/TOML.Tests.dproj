@@ -118,6 +118,7 @@
         <DCCReference Include="TOML.Tests.Mapper.Dictionaries.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.RoundTrip.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.SerializerInfra.pas"/>
+        <DCCReference Include="TOML.Tests.Mapper.SerializerWrite.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>
