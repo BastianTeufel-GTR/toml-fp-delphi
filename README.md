@@ -15,7 +15,7 @@ A robust [TOML (Tom's Obvious, Minimal Language)](https://toml.io/) parser and s
 >
 > Our extensive test suite ensures that TOML-FP adheres to the TOML v1.0.0 specification, covering all essential data types, structures, and edge cases. The Delphi DUnitX test suite covers nested key compliance, array-of-tables serialization, comment round-trip preservation, multiline string handling, and round-trip correctness.
 
-**Object mapper status:** Phase 5 complete on `feature/object-mapper-phase-1` — extensibility hooks now wired. Adds `TTomlCustomSerializer` + `TTomlFactory` infrastructure, bundled serializers for `TStringList`, `TGUID`, `TBytes` (base64), and pass-through `TTOMLValue`, plus `[TomlFactory]` / `[TomlItemFactory]` for polymorphic class construction and interface-typed members. See
+**Object mapper status:** Phase 6 complete on `feature/object-mapper-phase-1` — advanced features now wired. Adds `Nullable<T>` generic record with auto-handling, `Variant` runtime-typed member support, and the `temCollect` error mode with `TTomlMapper.GetLastErrors` collector. Structured per-member error paths verified across top-level and nested-array scenarios. See
 `docs/superpowers/specs/2026-05-13-toml-object-mapper-design.md` for the full design.
 
 ## Table of Contents
