@@ -30,6 +30,18 @@ type
                           override;
   end;
 
+  /// <summary>Maps TGUID to/from a basic TOML string (lowercase, no braces).</summary>
+  TTomlGuidSerializer = class(TTomlCustomSerializer)
+  public
+    class function GetTargetInfo: PTypeInfo; override;
+    function  Serialize(const AValue: TValue;
+                        AContext: ITomlSerializerContext): TTOMLValue;
+                        override;
+    function  Deserialize(AToml: TTOMLValue; const AData: TValue;
+                          AContext: ITomlDeserializerContext): TValue;
+                          override;
+  end;
+
 implementation
 
 class function TTomlStringListSerializer.GetTargetInfo: PTypeInfo;
@@ -102,6 +114,41 @@ begin
     Dst.Free; raise;
   end;
   Result := TValue.From<TStringList>(Dst);
+end;
+
+{ TTomlGuidSerializer }
+
+class function TTomlGuidSerializer.GetTargetInfo: PTypeInfo;
+begin
+  Result := TypeInfo(TGUID);
+end;
+
+function TTomlGuidSerializer.Serialize(const AValue: TValue;
+  AContext: ITomlSerializerContext): TTOMLValue;
+var
+  G: TGUID;
+  S: string;
+begin
+  G := AValue.AsType<TGUID>;
+  S := GUIDToString(G);
+  if (Length(S) >= 2) and (S[1] = '{') and (S[Length(S)] = '}') then
+    S := Copy(S, 2, Length(S) - 2);
+  Result := TTOMLString.Create(LowerCase(S), tssBasic);
+end;
+
+function TTomlGuidSerializer.Deserialize(AToml: TTOMLValue;
+  const AData: TValue; AContext: ITomlDeserializerContext): TValue;
+var
+  S: string;
+  G: TGUID;
+begin
+  if not (AToml is TTOMLString) then
+    raise ETomlMapperException.Create('TGUID serializer: expected string', '');
+  S := TTOMLString(AToml).Value;
+  if (Length(S) >= 2) and (S[1] <> '{') then
+    S := '{' + S + '}';
+  G := StringToGUID(S);
+  Result := TValue.From<TGUID>(G);
 end;
 
 end.
