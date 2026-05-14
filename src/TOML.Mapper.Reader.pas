@@ -26,6 +26,14 @@ type
   strict private
     FAutoCreated: TList<TObject>;
     FCache: TTomlRttiCache;
+    /// <summary>Singleton serializer instances keyed by serializer class.
+    /// Shared across all TTomlReader instances; created/freed by class lifecycle.</summary>
+    class var FSerializerInstances: TDictionary<TTomlCustomSerializerClass, TTomlCustomSerializer>;
+    class constructor ClassCreate;
+    class destructor  ClassDestroy;
+    /// <summary>Return (or create) a singleton instance of AClass.</summary>
+    class function GetSerializerInstance(
+      AClass: TTomlCustomSerializerClass): TTomlCustomSerializer;
     function CreateAutoInstance(AClass: TClass): TObject;
     procedure DiscardAutoCreated;
     function OptionsFromConfig(AConfig: ITomlMapperConfig): TTomlEnumerationOptions;
@@ -56,11 +64,6 @@ type
     function ReadSetValue(AToml: TTOMLValue; ATarget: TRttiType;
                           const AMember: TTomlMemberDescriptor;
                           const APath: string): TValue;
-    function ReadMemberValue(AToml: TTOMLValue;
-                             ATarget: TRttiType;
-                             const AMember: TTomlMemberDescriptor;
-                             AConfig: ITomlMapperConfig;
-                             const APath: string): TValue;
     function ReadRecordValue(AToml: TTOMLValue; ATarget: TRttiType;
                              AConfig: ITomlMapperConfig;
                              const APath: string): TValue;
@@ -87,6 +90,15 @@ type
                                  AConfig: ITomlMapperConfig;
                                  AInstance: TObject;
                                  const APath: string): TValue;
+  private
+    /// <summary>Dispatch a TOML value to the appropriate Pascal TValue.
+    /// Declared private (not strict private) so TTomlReaderContext in the same
+    /// unit can call it.</summary>
+    function ReadMemberValue(AToml: TTOMLValue;
+                             ATarget: TRttiType;
+                             const AMember: TTomlMemberDescriptor;
+                             AConfig: ITomlMapperConfig;
+                             const APath: string): TValue;
   public
     procedure PopulateObject(AObject: TObject;
                              ATable: TTOMLTable;
@@ -95,6 +107,79 @@ type
   end;
 
 implementation
+
+{ TTomlReaderContext }
+
+type
+  TTomlReaderContext = class(TInterfacedObject, ITomlDeserializerContext)
+  strict private
+    FReader: TTomlReader;
+    FConfig: ITomlMapperConfig;
+    FMember: TTomlMemberDescriptor;
+    FPath:   string;
+  public
+    constructor Create(AReader: TTomlReader; AConfig: ITomlMapperConfig;
+                       const AMember: TTomlMemberDescriptor;
+                       const APath: string);
+    function  GetConfig: IInterface;
+    function  ReadValue(AToml: TTOMLValue; ARttiType: TRttiType;
+                        const AData: TValue): TValue;
+    procedure LogError(const AMessage: string);
+  end;
+
+constructor TTomlReaderContext.Create(AReader: TTomlReader;
+  AConfig: ITomlMapperConfig; const AMember: TTomlMemberDescriptor;
+  const APath: string);
+begin
+  inherited Create;
+  FReader := AReader;
+  FConfig := AConfig;
+  FMember := AMember;
+  FPath   := APath;
+end;
+
+function TTomlReaderContext.GetConfig: IInterface;
+begin
+  Result := FConfig;
+end;
+
+function TTomlReaderContext.ReadValue(AToml: TTOMLValue;
+  ARttiType: TRttiType; const AData: TValue): TValue;
+begin
+  Result := FReader.ReadMemberValue(AToml, ARttiType, FMember, FConfig, FPath);
+end;
+
+procedure TTomlReaderContext.LogError(const AMessage: string);
+begin
+  raise ETomlMapperException.Create(AMessage, FPath);
+end;
+
+{ TTomlReader }
+
+class constructor TTomlReader.ClassCreate;
+begin
+  FSerializerInstances :=
+    TDictionary<TTomlCustomSerializerClass, TTomlCustomSerializer>.Create;
+end;
+
+class destructor TTomlReader.ClassDestroy;
+var
+  Pair: TPair<TTomlCustomSerializerClass, TTomlCustomSerializer>;
+begin
+  for Pair in FSerializerInstances do
+    Pair.Value.Free;
+  FSerializerInstances.Free;
+end;
+
+class function TTomlReader.GetSerializerInstance(
+  AClass: TTomlCustomSerializerClass): TTomlCustomSerializer;
+begin
+  if not FSerializerInstances.TryGetValue(AClass, Result) then
+  begin
+    Result := AClass.Create;
+    FSerializerInstances.Add(AClass, Result);
+  end;
+end;
 
 function TTomlReader.OptionsFromConfig(
   AConfig: ITomlMapperConfig): TTomlEnumerationOptions;
@@ -467,8 +552,21 @@ function TTomlReader.ReadMemberValue(AToml: TTOMLValue; ATarget: TRttiType;
   const AMember: TTomlMemberDescriptor; AConfig: ITomlMapperConfig;
   const APath: string): TValue;
 var
-  TI: PTypeInfo;
+  TI:         PTypeInfo;
+  Resolution: TTomlSerializerResolution;
+  Serializer: TTomlCustomSerializer;
+  Context:    ITomlDeserializerContext;
 begin
+  Resolution := ResolveCustomSerializer(ATarget.Handle, AMember.Attributes,
+                                        AConfig, 'R');
+  if Resolution.Source <> tsrNone then
+  begin
+    Serializer := GetSerializerInstance(Resolution.SerializerClass);
+    Context    := TTomlReaderContext.Create(Self, AConfig, AMember, APath);
+    Result     := Serializer.Deserialize(AToml, TValue.Empty, Context);
+    Exit;
+  end;
+
   case ATarget.TypeKind of
     tkInteger, tkInt64:
       Result := ReadIntegerValue(AToml, ATarget, APath);
@@ -852,16 +950,20 @@ end;
 procedure TTomlReader.PopulateObject(AObject: TObject; ATable: TTOMLTable;
   AConfig: ITomlMapperConfig; ACache: TTomlRttiCache);
 var
-  Opts: TTomlEnumerationOptions;
-  Members: TArray<TTomlMemberDescriptor>;
-  Member: TTomlMemberDescriptor;
-  Toml: TTOMLValue;
-  Target: TRttiType;
-  Value: TValue;
-  Known: TStringList;
-  KV: TPair<string, TTOMLValue>;
-  OwnsList: Boolean;
-  PrevCache: TTomlRttiCache;
+  Opts:       TTomlEnumerationOptions;
+  Members:    TArray<TTomlMemberDescriptor>;
+  Member:     TTomlMemberDescriptor;
+  Toml:       TTOMLValue;
+  Target:     TRttiType;
+  Value:      TValue;
+  Known:      TStringList;
+  KV:         TPair<string, TTOMLValue>;
+  OwnsList:   Boolean;
+  PrevCache:  TTomlRttiCache;
+  Resolution: TTomlSerializerResolution;
+  Serializer: TTomlCustomSerializer;
+  Context:    ITomlDeserializerContext;
+  ExistingV:  TValue;
 begin
   if AObject = nil then
     raise ETomlMapperException.Create('PopulateFromToml: AObject is nil', '');
@@ -904,7 +1006,21 @@ begin
         Continue;
       end;
       Target := MemberType(Member);
-      if Target.TypeKind = tkClass then
+
+      // Phase 5: custom-serializer resolution takes priority over built-in dispatch
+      Resolution := ResolveCustomSerializer(Target.Handle, Member.Attributes,
+                                            AConfig, 'R');
+      if Resolution.Source <> tsrNone then
+      begin
+        Serializer := GetSerializerInstance(Resolution.SerializerClass);
+        Context    := TTomlReaderContext.Create(Self, AConfig, Member, Member.Key);
+        if Member.RttiField <> nil then
+          ExistingV := Member.RttiField.GetValue(AObject)
+        else
+          ExistingV := Member.RttiProp.GetValue(AObject);
+        Value := Serializer.Deserialize(Toml, ExistingV, Context);
+      end
+      else if Target.TypeKind = tkClass then
       begin
         case ClassContainerKind(Target) of
           tckPlainClass:
