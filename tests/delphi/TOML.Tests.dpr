@@ -67,7 +67,8 @@ uses
   TOML.Tests.Mapper.Records in 'TOML.Tests.Mapper.Records.pas',
   TOML.Tests.Mapper.RecordArrays in 'TOML.Tests.Mapper.RecordArrays.pas',
   TOML.Tests.Mapper.Dictionaries in 'TOML.Tests.Mapper.Dictionaries.pas',
-  TOML.Tests.Mapper.RoundTrip in 'TOML.Tests.Mapper.RoundTrip.pas';
+  TOML.Tests.Mapper.RoundTrip in 'TOML.Tests.Mapper.RoundTrip.pas',
+  TOML.Tests.Mapper.SerializerInfra in 'TOML.Tests.Mapper.SerializerInfra.pas';
 
 var
   Runner: ITestRunner;
