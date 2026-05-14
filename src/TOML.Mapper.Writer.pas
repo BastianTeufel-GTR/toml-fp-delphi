@@ -81,6 +81,12 @@ type
     function MakeSetValue(const AValue: TValue;
                           const AMember: TTomlMemberDescriptor;
                           AConfig: ITomlMapperConfig): TTOMLValue;
+    /// <summary>Convert a Nullable&lt;T&gt; TValue: returns nil when null (caller
+    /// omits the key), or delegates to MakeScalarValue for the inner value.</summary>
+    function MakeNullableValue(const AValue: TValue;
+                               const AMember: TTomlMemberDescriptor;
+                               AConfig: ITomlMapperConfig;
+                               const APath: string): TTOMLValue;
     /// <summary>Serialize a record-typed field as a TOML inline table.</summary>
     function MakeRecordValue(const AValue: TValue;
                              AConfig: ITomlMapperConfig;
@@ -180,6 +186,25 @@ begin
   Result := 0;
   for I := 0 to Sz - 1 do
     Result := Result or (Int64(P[I]) shl (I * 8));
+end;
+
+{ ---------------------------------------------------------------------------
+  Unit-level helper: nullable-type detection
+  --------------------------------------------------------------------------- }
+
+function IsNullableType(ATypeInfo: PTypeInfo): Boolean;
+var
+  Ctx:   TRttiContext;
+  RType: TRttiType;
+begin
+  if (ATypeInfo = nil) or (ATypeInfo^.Kind <> tkRecord) then Exit(False);
+  Ctx := TRttiContext.Create;
+  try
+    RType := Ctx.GetType(ATypeInfo);
+    Result := (RType <> nil) and RType.Name.StartsWith('Nullable<');
+  finally
+    Ctx.Free;
+  end;
 end;
 
 { TTomlWriterContext }
@@ -458,7 +483,12 @@ begin
       Result := MakeSetValue(AValue, AMember, AConfig);
 
     tkRecord:
-      Result := MakeRecordValue(AValue, AConfig, APath);
+      begin
+        if IsNullableType(AValue.TypeInfo) then
+          Result := MakeNullableValue(AValue, AMember, AConfig, APath)
+        else
+          Result := MakeRecordValue(AValue, AConfig, APath);
+      end;
 
     tkClass:
       begin
@@ -551,6 +581,35 @@ begin
   Result := Arr;
   if AConfig = nil then ;  { forward-compat hook; suppress unused-parameter hint }
   if AMember.RawName = '' then ;  { suppress unused-parameter hint }
+end;
+
+function TTomlWriter.MakeNullableValue(const AValue: TValue;
+  const AMember: TTomlMemberDescriptor; AConfig: ITomlMapperConfig;
+  const APath: string): TTOMLValue;
+var
+  Ctx:      TRttiContext;
+  RType:    TRttiType;
+  HasField: TRttiField;
+  ValField: TRttiField;
+  HasValue: Boolean;
+  InnerVal: TValue;
+begin
+  Result := nil;
+  Ctx := TRttiContext.Create;
+  try
+    RType    := Ctx.GetType(AValue.TypeInfo);
+    HasField := RType.GetField('FHasValue');
+    ValField := RType.GetField('FValue');
+    if (HasField = nil) or (ValField = nil) then
+      raise ETomlMapperException.Create(
+        'Nullable<T> introspection failed for ' + AMember.RawName, APath);
+    HasValue := HasField.GetValue(AValue.GetReferenceToRawData).AsBoolean;
+    if not HasValue then Exit;  // null → return nil (caller omits the key)
+    InnerVal := ValField.GetValue(AValue.GetReferenceToRawData);
+    Result   := MakeScalarValue(InnerVal, AMember, AConfig, APath);
+  finally
+    Ctx.Free;
+  end;
 end;
 
 function TTomlWriter.MakeRecordValue(const AValue: TValue;
@@ -922,6 +981,7 @@ begin
         EmitMemberComments(Member, Result);
 
       Value := MakeScalarValue(V, Member, AConfig, Member.Key);
+      if Value = nil then Continue;   // null Nullable<T> -> omit
       Result.Add(Member.Key, Value);
     end;
   except
