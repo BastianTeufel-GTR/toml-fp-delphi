@@ -1123,11 +1123,20 @@ begin
           raise ETomlMapperException.Create(
             'Factory returned nil for "' + Member.RawName + '"',
             Member.Key);
+        // Track for rollback. Subsequent failures in PopulateObject or
+        // Supports() will be cleaned up by DiscardAutoCreated.
+        if FAutoCreated <> nil then
+          FAutoCreated.Add(IfObj);
+
         PopulateObject(IfObj, TTOMLTable(Toml), AConfig, FCache);
 
         // Convert TObject → IInterface using Target's interface GUID.
         if not Supports(IfObj, TRttiInterfaceType(Target).GUID, IfRef) then
         begin
+          // Remove from rollback list and free directly — the Supports
+          // failure cannot be recovered by the caller.
+          if FAutoCreated <> nil then
+            FAutoCreated.Remove(IfObj);
           IfObj.Free;
           raise ETomlMapperException.Create(
             'Factory-built object does not implement target interface for "' +

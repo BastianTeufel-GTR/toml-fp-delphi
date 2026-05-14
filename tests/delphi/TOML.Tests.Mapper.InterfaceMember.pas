@@ -6,7 +6,7 @@ uses
   DUnitX.TestFramework,
   System.SysUtils, System.Rtti, System.TypInfo,
   TOML, TOML.Types,
-  TOML.Mapper, TOML.Mapper.Types, TOML.Mapper.Attributes;
+  TOML.Mapper, TOML.Mapper.Types, TOML.Mapper.Attributes, TOML.Mapper.Config;
 
 type
   IS5If_Greeter = interface
@@ -44,6 +44,7 @@ type
   public
     [Test] procedure InterfaceMember_WithFactory_Builds;
     [Test] procedure InterfaceMember_WithoutFactory_Raises;
+    [Test] procedure FactoryFailureDuringNested_DoesNotLeak;
   end;
 
 implementation
@@ -96,6 +97,32 @@ begin
       P.Free;
     end,
     ETomlMapperException);
+end;
+
+procedure TInterfaceTests.FactoryFailureDuringNested_DoesNotLeak;
+const
+  // 'message_' expects string but TOML gives an integer; StrictTypes raises.
+  SRC = 'title = "p"' + sLineBreak +
+        '[greeter]' + sLineBreak +
+        'message_ = 42' + sLineBreak;
+var
+  Mem0, Mem1: NativeInt;
+  CfgInt: ITomlMapperConfig;
+begin
+  CfgInt := TTomlMapperConfig.Default.SetStrictTypes(True);
+  Mem0 := AllocMemSize;
+  Assert.WillRaise(
+    procedure
+    var
+      P: TS5If_Page;
+    begin
+      P := TTomlMapper.TomlToObject<TS5If_Page>(SRC, CfgInt);
+      P.Free;
+    end,
+    ETomlMapperException);
+  Mem1 := AllocMemSize;
+  Assert.IsTrue(Mem1 - Mem0 < 1024,
+    Format('Interface-factory rollback leaked %d bytes', [Mem1 - Mem0]));
 end;
 
 initialization
