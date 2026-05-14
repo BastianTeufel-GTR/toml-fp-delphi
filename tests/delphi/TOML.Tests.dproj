@@ -132,6 +132,7 @@
         <DCCReference Include="TOML.Tests.Mapper.InterfaceMember.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.NullableRoundTrip.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.Variant.pas"/>
+        <DCCReference Include="TOML.Tests.Mapper.CollectMode.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

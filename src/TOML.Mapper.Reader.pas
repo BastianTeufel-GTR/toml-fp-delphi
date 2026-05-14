@@ -26,6 +26,7 @@ type
   TTomlReader = class
   strict private
     FAutoCreated: TList<TObject>;
+    FErrors: ITomlMapperErrors;
     FCache: TTomlRttiCache;
     /// <summary>Singleton serializer instances keyed by serializer class.
     /// Shared across all TTomlReader instances; created/freed by class lifecycle.</summary>
@@ -115,6 +116,9 @@ type
                              ATable: TTOMLTable;
                              AConfig: ITomlMapperConfig;
                              ACache: TTomlRttiCache);
+    /// <summary>Returns the error collector populated during the last top-level
+    ///   PopulateObject call (temCollect mode). Nil if never called.</summary>
+    function GetErrors: ITomlMapperErrors;
   end;
 
 implementation
@@ -681,6 +685,11 @@ begin
   FAutoCreated := nil;
 end;
 
+function TTomlReader.GetErrors: ITomlMapperErrors;
+begin
+  Result := FErrors;
+end;
+
 function TTomlReader.ReadNullableValue(AToml: TTOMLValue; ATarget: TRttiType;
   const AMember: TTomlMemberDescriptor; AConfig: ITomlMapperConfig;
   const APath: string): TValue;
@@ -1126,7 +1135,10 @@ begin
 
   OwnsList := FAutoCreated = nil;
   if OwnsList then
+  begin
     FAutoCreated := TList<TObject>.Create;
+    FErrors      := TTomlMapperErrors.Create;
+  end;
   PrevCache := FCache;
   FCache    := ACache;
   try
@@ -1151,104 +1163,118 @@ begin
 
     for Member in Members do
     begin
-      if not ATable.TryGetValue(Member.Key, Toml) then
-      begin
-        if MemberIsRequired(Member) then
-          raise ETomlMapperException.Create(
-            'Required TOML key "' + Member.Key + '" missing',
-            Member.Key);
-        Continue;
-      end;
-      Target := MemberType(Member);
-
-      // Phase 5: custom-serializer resolution takes priority over built-in dispatch
-      Resolution := ResolveCustomSerializer(Target.Handle, Member.Attributes,
-                                            AConfig, 'R');
-      if Resolution.Source <> tsrNone then
-      begin
-        Serializer := GetSerializerInstance(Resolution.SerializerClass);
-        Context    := TTomlReaderContext.Create(Self, AConfig, Member, Member.Key);
-        if Member.RttiField <> nil then
-          ExistingV := Member.RttiField.GetValue(AObject)
-        else
-          ExistingV := Member.RttiProp.GetValue(AObject);
-        Value := Serializer.Deserialize(Toml, ExistingV, Context);
-      end
-      else if Target.TypeKind = tkInterface then
-      begin
-        FactoryAttr := TTomlAttr.Find<TomlFactoryAttribute>(Member.Attributes);
-        if (FactoryAttr = nil) or (FactoryAttr.FactoryClass = nil) or
-           not FactoryAttr.FactoryClass.InheritsFrom(TTomlFactory) then
-          raise ETomlMapperException.Create(
-            'Interface member "' + Member.RawName +
-            '" requires [TomlFactory(...)] for construction',
-            Member.Key);
-        if not (Toml is TTOMLTable) then
-          raise ETomlMapperException.Create(
-            'Interface member "' + Member.RawName +
-            '" expects TOML table', Member.Key);
-        IfFactory := GetFactoryInstance(TTomlFactoryClass(FactoryAttr.FactoryClass));
-        IfObj := IfFactory.Build(Target, Toml);
-        if IfObj = nil then
-          raise ETomlMapperException.Create(
-            'Factory returned nil for "' + Member.RawName + '"',
-            Member.Key);
-        // Track for rollback. Subsequent failures in PopulateObject or
-        // Supports() will be cleaned up by DiscardAutoCreated.
-        if FAutoCreated <> nil then
-          FAutoCreated.Add(IfObj);
-
-        PopulateObject(IfObj, TTOMLTable(Toml), AConfig, FCache);
-
-        // Convert TObject → IInterface using Target's interface GUID.
-        if not Supports(IfObj, TRttiInterfaceType(Target).GUID, IfRef) then
+      try
+        if not ATable.TryGetValue(Member.Key, Toml) then
         begin
-          // Remove from rollback list and free directly — the Supports
-          // failure cannot be recovered by the caller.
+          if MemberIsRequired(Member) then
+            raise ETomlMapperException.Create(
+              'Required TOML key "' + Member.Key + '" missing',
+              Member.Key);
+          Continue;
+        end;
+        Target := MemberType(Member);
+
+        // Phase 5: custom-serializer resolution takes priority over built-in dispatch
+        Resolution := ResolveCustomSerializer(Target.Handle, Member.Attributes,
+                                              AConfig, 'R');
+        if Resolution.Source <> tsrNone then
+        begin
+          Serializer := GetSerializerInstance(Resolution.SerializerClass);
+          Context    := TTomlReaderContext.Create(Self, AConfig, Member, Member.Key);
+          if Member.RttiField <> nil then
+            ExistingV := Member.RttiField.GetValue(AObject)
+          else
+            ExistingV := Member.RttiProp.GetValue(AObject);
+          Value := Serializer.Deserialize(Toml, ExistingV, Context);
+        end
+        else if Target.TypeKind = tkInterface then
+        begin
+          FactoryAttr := TTomlAttr.Find<TomlFactoryAttribute>(Member.Attributes);
+          if (FactoryAttr = nil) or (FactoryAttr.FactoryClass = nil) or
+             not FactoryAttr.FactoryClass.InheritsFrom(TTomlFactory) then
+            raise ETomlMapperException.Create(
+              'Interface member "' + Member.RawName +
+              '" requires [TomlFactory(...)] for construction',
+              Member.Key);
+          if not (Toml is TTOMLTable) then
+            raise ETomlMapperException.Create(
+              'Interface member "' + Member.RawName +
+              '" expects TOML table', Member.Key);
+          IfFactory := GetFactoryInstance(TTomlFactoryClass(FactoryAttr.FactoryClass));
+          IfObj := IfFactory.Build(Target, Toml);
+          if IfObj = nil then
+            raise ETomlMapperException.Create(
+              'Factory returned nil for "' + Member.RawName + '"',
+              Member.Key);
+          // Track for rollback. Subsequent failures in PopulateObject or
+          // Supports() will be cleaned up by DiscardAutoCreated.
           if FAutoCreated <> nil then
-            FAutoCreated.Remove(IfObj);
-          IfObj.Free;
-          raise ETomlMapperException.Create(
-            'Factory-built object does not implement target interface for "' +
-            Member.RawName + '"', Member.Key);
-        end;
-        // Build a TValue typed to the exact interface TypeInfo (not IInterface).
-        TValue.Make(@IfRef, Target.Handle, Value);
-        SetMemberValue(Member, AObject, Value);
-        Continue;   // skip the fall-through SetMemberValue at the loop bottom
-      end
-      else if Target.TypeKind = tkClass then
-      begin
-        case ClassContainerKind(Target) of
-          tckPlainClass:
-            Value := ReadClassValue(Toml, Target, Member, AConfig,
-                                    AObject, Member.Key);
-          tckObjectList, tckList:
-            Value := ReadObjectListValue(Toml, Target, Member, AConfig,
-                                         AObject, Member.Key);
-          tckDictionary, tckObjectDictionary:
-            Value := ReadDictionaryValue(Toml, Target, Member, AConfig,
-                                         AObject, Member.Key);
-        else
-          raise ETomlMapperException.Create(
-            'Container kind not yet supported: ' + Member.RawName,
-            Member.Key);
-        end;
-      end
-      else if Target.TypeKind = tkDynArray then
-      begin
-        case TRttiDynamicArrayType(Target).ElementType.TypeKind of
-          tkClass:
-            Value := ReadClassArrayValue(Toml, Target, Member, AConfig, Member.Key);
-          tkRecord:
-            Value := ReadRecordArrayValue(Toml, Target, AConfig, Member.Key);
+            FAutoCreated.Add(IfObj);
+
+          PopulateObject(IfObj, TTOMLTable(Toml), AConfig, FCache);
+
+          // Convert TObject → IInterface using Target's interface GUID.
+          if not Supports(IfObj, TRttiInterfaceType(Target).GUID, IfRef) then
+          begin
+            // Remove from rollback list and free directly — the Supports
+            // failure cannot be recovered by the caller.
+            if FAutoCreated <> nil then
+              FAutoCreated.Remove(IfObj);
+            IfObj.Free;
+            raise ETomlMapperException.Create(
+              'Factory-built object does not implement target interface for "' +
+              Member.RawName + '"', Member.Key);
+          end;
+          // Build a TValue typed to the exact interface TypeInfo (not IInterface).
+          TValue.Make(@IfRef, Target.Handle, Value);
+          SetMemberValue(Member, AObject, Value);
+          Continue;   // skip the fall-through SetMemberValue at the loop bottom
+        end
+        else if Target.TypeKind = tkClass then
+        begin
+          case ClassContainerKind(Target) of
+            tckPlainClass:
+              Value := ReadClassValue(Toml, Target, Member, AConfig,
+                                      AObject, Member.Key);
+            tckObjectList, tckList:
+              Value := ReadObjectListValue(Toml, Target, Member, AConfig,
+                                           AObject, Member.Key);
+            tckDictionary, tckObjectDictionary:
+              Value := ReadDictionaryValue(Toml, Target, Member, AConfig,
+                                           AObject, Member.Key);
+          else
+            raise ETomlMapperException.Create(
+              'Container kind not yet supported: ' + Member.RawName,
+              Member.Key);
+          end;
+        end
+        else if Target.TypeKind = tkDynArray then
+        begin
+          case TRttiDynamicArrayType(Target).ElementType.TypeKind of
+            tkClass:
+              Value := ReadClassArrayValue(Toml, Target, Member, AConfig, Member.Key);
+            tkRecord:
+              Value := ReadRecordArrayValue(Toml, Target, AConfig, Member.Key);
+          else
+            Value := ReadMemberValue(Toml, Target, Member, AConfig, Member.Key);
+          end;
+        end
         else
           Value := ReadMemberValue(Toml, Target, Member, AConfig, Member.Key);
+        SetMemberValue(Member, AObject, Value);
+      except
+        on E: Exception do
+        begin
+          if AConfig.GetErrorMode = temCollect then
+          begin
+            if FErrors <> nil then
+              FErrors.Add(Member.Key, E.Message);
+            Continue;
+          end
+          else
+            raise;
         end;
-      end
-      else
-        Value := ReadMemberValue(Toml, Target, Member, AConfig, Member.Key);
-      SetMemberValue(Member, AObject, Value);
+      end;
     end;
   except
     FCache := PrevCache;

@@ -24,9 +24,13 @@ type
   TTomlMapper = class
   strict private
     class var FCache: TTomlRttiCache;
+    class var FLastErrors: ITomlMapperErrors;
     class function Cache: TTomlRttiCache; static;
   public
     class destructor Destroy;
+    /// <summary>Returns the error collector from the most recent deserialization call.
+    ///   Non-nil when ErrorMode = temCollect was used; nil otherwise.</summary>
+    class function GetLastErrors: ITomlMapperErrors; static;
 
     /// <summary>Serialize AObject to a fresh TTOMLTable.</summary>
     class function ObjectToToml(AObject: TObject;
@@ -71,6 +75,11 @@ begin
   if FCache = nil then
     FCache := TTomlRttiCache.Create;
   Result := FCache;
+end;
+
+class function TTomlMapper.GetLastErrors: ITomlMapperErrors;
+begin
+  Result := FLastErrors;
 end;
 
 class destructor TTomlMapper.Destroy;
@@ -134,7 +143,13 @@ begin
     Config := TTomlMapperConfig.Default;
   Reader := TTomlReader.Create;
   try
-    Reader.PopulateObject(AObject, ATable, Config, Cache);
+    try
+      Reader.PopulateObject(AObject, ATable, Config, Cache);
+      FLastErrors := Reader.GetErrors;
+    except
+      FLastErrors := Reader.GetErrors;
+      raise;
+    end;
   finally
     Reader.Free;
   end;
