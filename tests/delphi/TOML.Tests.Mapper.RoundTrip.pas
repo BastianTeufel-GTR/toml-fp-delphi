@@ -1,9 +1,6 @@
 {*******************************************************************************
   Unit Name: TOML.Tests.Mapper.RoundTrip
-  Purpose:   End-to-end round-trip integration tests for the TOML object mapper.
-             Builds an object graph, serializes it to TOML, deserializes back
-             into a fresh instance, and asserts equality. Catches any seam
-             between writer and reader that isolated unit tests would miss.
+  Purpose:   End-to-end round-trip integration (write -> parse -> read).
   Copyright (c) 1984-2026 GTR mbH
 *******************************************************************************}
 unit TOML.Tests.Mapper.RoundTrip;
@@ -11,241 +8,148 @@ unit TOML.Tests.Mapper.RoundTrip;
 interface
 
 uses
-  System.SysUtils,
-  System.Classes,
-  System.Generics.Collections,
-  System.Variants,
-  System.DateUtils,
   DUnitX.TestFramework,
-  TOML,
+  System.SysUtils,
+  System.IOUtils,
+  System.DateUtils,
   TOML.Types,
   TOML.Mapper,
-  TOML.Mapper.Types,
-  TOML.Mapper.Attributes;
+  TOML.Mapper.Attributes,
+  TOML.Mapper.Types;
 
 type
-  /// <summary>Primitive bag used by the scalar-only round-trip test.</summary>
-  TPrimBag = class
-  public
-    I:   Integer;
-    I64: Int64;
-    F:   Double;
-    S:   string;
-    B:   Boolean;
-    D:   TDateTime;
-  end;
+  TLogLevel = (llDebug, llInfo, llWarning, llError);
 
-  /// <summary>Nested object representing a database configuration block.</summary>
-  TServer = class
-  public
-    Host:    string;
-    Port:    Integer;
-    Enabled: Boolean;
-  end;
-
-  /// <summary>Nested object representing a database configuration block.</summary>
-  TDatabase = class
-  public
-    Url:            string;
-    MaxConnections: Integer;
-    ReadOnly:       Boolean;
-  end;
-
-  /// <summary>Realistic top-level application configuration with nested
-  /// object, object list, and string array members.</summary>
   TAppConfig = class
   public
-    Name:     string;
-    Version:  string;
-    Database: TDatabase;
-    Servers:  TObjectList<TServer>;
-    Tags:     TArray<string>;
-    constructor Create;
-    destructor  Destroy; override;
+    Host:           string;
+    Port:           Integer;
+    Enabled:        Boolean;
+    Threshold:      Double;
+    Created:        TDateTime;
+    [TomlEnumNames('debug,info,warning,error')]
+    Level:          TLogLevel;
+    Tags:           TArray<string>;
+    Limits:         TArray<Integer>;
   end;
 
   [TestFixture]
-  TMapperRoundTripTests = class
-  public
-    [Test] procedure ScalarsOnly_RoundTrip;
-    [Test] procedure NestedObject_RoundTrip;
-    [Test] procedure ObjectListAndStringArray_RoundTrip;
-    [Test] procedure RealisticAppConfig_RoundTrip;
+  TRoundTripTests = class
+  published
+    [Test] procedure WriteThenRead_PreservesAllFields;
+    [Test] procedure WriteToFile_ReadBack_PreservesAllFields;
+    [Test] procedure WriteThenRead_OmittedDefaults_AreZeroOnRead;
   end;
 
 implementation
 
-constructor TAppConfig.Create;
+function ArraysEqual(const A, B: TArray<string>): Boolean; overload;
+var I: Integer;
 begin
-  inherited Create;
-  Servers := TObjectList<TServer>.Create(True);
+  if Length(A) <> Length(B) then Exit(False);
+  for I := 0 to High(A) do
+    if A[I] <> B[I] then Exit(False);
+  Result := True;
 end;
 
-destructor TAppConfig.Destroy;
+function ArraysEqual(const A, B: TArray<Integer>): Boolean; overload;
+var I: Integer;
 begin
-  Database.Free;
-  Servers.Free;
-  inherited;
+  if Length(A) <> Length(B) then Exit(False);
+  for I := 0 to High(A) do
+    if A[I] <> B[I] then Exit(False);
+  Result := True;
 end;
 
-procedure TMapperRoundTripTests.ScalarsOnly_RoundTrip;
+procedure TRoundTripTests.WriteThenRead_PreservesAllFields;
 var
-  Src, Dst: TPrimBag;
-  Toml:     string;
+  Src, Loaded: TAppConfig;
+  Toml: string;
 begin
-  Src := TPrimBag.Create;
+  Src := TAppConfig.Create;
   try
-    Src.I   := 42;
-    Src.I64 := Int64(9000000000);
-    Src.F   := 3.14159;
-    Src.S   := 'hello "world"';
-    Src.B   := True;
-    Src.D   := EncodeDate(2026, 5, 14) + EncodeTime(12, 34, 56, 0);
+    Src.Host      := 'example.com';
+    Src.Port      := 8443;
+    Src.Enabled   := True;
+    Src.Threshold := 3.14159;
+    Src.Created   := EncodeDateTime(2026, 5, 13, 14, 30, 0, 0);
+    Src.Level     := llWarning;
+    Src.Tags      := ['prod', 'web'];
+    Src.Limits    := [10, 100, 1000];
 
     Toml := TTomlMapper.ObjectToTomlString(Src);
-    Dst  := TTomlMapper.TomlToObject<TPrimBag>(Toml);
+
+    Loaded := TTomlMapper.TomlToObject<TAppConfig>(Toml);
     try
-      Assert.AreEqual<Integer>(Src.I,   Dst.I);
-      Assert.AreEqual<Int64>(Src.I64,   Dst.I64);
-      Assert.AreEqual(Src.F,            Dst.F, Double(1e-9));
-      Assert.AreEqual(Src.S,            Dst.S);
-      Assert.AreEqual(Src.B,            Dst.B);
-      Assert.AreEqual(Double(Src.D),    Double(Dst.D), Double(1e-6));
+      Assert.AreEqual(Src.Host, Loaded.Host);
+      Assert.AreEqual<Integer>(Src.Port, Loaded.Port);
+      Assert.AreEqual(Src.Enabled, Loaded.Enabled);
+      Assert.AreEqual<Double>(Src.Threshold, Loaded.Threshold);
+      Assert.AreEqual<TDateTime>(Src.Created, Loaded.Created);
+      Assert.AreEqual(Ord(Src.Level), Ord(Loaded.Level));
+      Assert.IsTrue(ArraysEqual(Src.Tags, Loaded.Tags));
+      Assert.IsTrue(ArraysEqual(Src.Limits, Loaded.Limits));
     finally
-      Dst.Free;
+      Loaded.Free;
     end;
   finally
     Src.Free;
   end;
 end;
 
-procedure TMapperRoundTripTests.NestedObject_RoundTrip;
+procedure TRoundTripTests.WriteToFile_ReadBack_PreservesAllFields;
 var
-  Src, Dst: TAppConfig;
-  Toml:     string;
+  Src, Loaded: TAppConfig;
+  Path: string;
 begin
   Src := TAppConfig.Create;
   try
-    Src.Name     := 'demo';
-    Src.Version  := '1.0';
-    Src.Database := TDatabase.Create;
-    Src.Database.Url            := 'postgres://localhost/db';
-    Src.Database.MaxConnections := 25;
-    Src.Database.ReadOnly       := False;
+    Src.Host    := 'example.com';
+    Src.Port    := 8443;
+    Src.Enabled := True;
+    Src.Level   := llInfo;
 
-    Toml := TTomlMapper.ObjectToTomlString(Src);
-    Dst  := TTomlMapper.TomlToObject<TAppConfig>(Toml);
+    Path := TPath.GetTempFileName;
     try
-      Assert.AreEqual(Src.Name,    Dst.Name);
-      Assert.AreEqual(Src.Version, Dst.Version);
-      Assert.IsNotNull(Dst.Database, 'Database must be auto-created on read');
-      Assert.AreEqual(Src.Database.Url,                       Dst.Database.Url);
-      Assert.AreEqual<Integer>(Src.Database.MaxConnections,   Dst.Database.MaxConnections);
-      Assert.AreEqual(Src.Database.ReadOnly,                  Dst.Database.ReadOnly);
-    finally
-      Dst.Free;
-    end;
-  finally
-    Src.Free;
-  end;
-end;
+      Assert.IsTrue(TTomlMapper.ObjectToTomlFile(Src, Path));
 
-procedure TMapperRoundTripTests.ObjectListAndStringArray_RoundTrip;
-var
-  Src, Dst: TAppConfig;
-  Toml:     string;
-  I:        Integer;
-  Srv:      TServer;
-begin
-  Src := TAppConfig.Create;
-  try
-    Src.Name    := 'cluster';
-    Src.Version := '2.0';
-    for I := 1 to 3 do
-    begin
-      Srv := TServer.Create;
-      Srv.Host    := 'host' + IntToStr(I) + '.local';
-      Srv.Port    := 8000 + I;
-      Srv.Enabled := (I mod 2) = 1;
-      Src.Servers.Add(Srv);
-    end;
-    Src.Tags := TArray<string>.Create('alpha', 'beta', 'gamma');
-
-    Toml := TTomlMapper.ObjectToTomlString(Src);
-    Dst  := TTomlMapper.TomlToObject<TAppConfig>(Toml);
-    try
-      Assert.IsNotNull(Dst.Servers);
-      Assert.AreEqual<Integer>(3, Dst.Servers.Count);
-      for I := 0 to 2 do
-      begin
-        Assert.AreEqual(Src.Servers[I].Host,             Dst.Servers[I].Host);
-        Assert.AreEqual<Integer>(Src.Servers[I].Port,    Dst.Servers[I].Port);
-        Assert.AreEqual(Src.Servers[I].Enabled,          Dst.Servers[I].Enabled);
+      Loaded := TTomlMapper.TomlFileToObject<TAppConfig>(Path);
+      try
+        Assert.AreEqual(Src.Host, Loaded.Host);
+        Assert.AreEqual<Integer>(Src.Port, Loaded.Port);
+        Assert.AreEqual(Src.Enabled, Loaded.Enabled);
+        Assert.AreEqual(Ord(Src.Level), Ord(Loaded.Level));
+      finally
+        Loaded.Free;
       end;
-      Assert.AreEqual<Integer>(3, Length(Dst.Tags));
-      Assert.AreEqual('alpha', Dst.Tags[0]);
-      Assert.AreEqual('beta',  Dst.Tags[1]);
-      Assert.AreEqual('gamma', Dst.Tags[2]);
     finally
-      Dst.Free;
+      if TFile.Exists(Path) then TFile.Delete(Path);
     end;
   finally
     Src.Free;
   end;
 end;
 
-procedure TMapperRoundTripTests.RealisticAppConfig_RoundTrip;
-var
-  Src, Dst: TAppConfig;
-  Toml:     string;
-  I:        Integer;
-  Srv:      TServer;
+procedure TRoundTripTests.WriteThenRead_OmittedDefaults_AreZeroOnRead;
+{ Source has all-default values. Writer omits them under timNotDefault.
+  Reader leaves the target's fields at their Pascal default values
+  (which equal the source's). }
+var Src, Loaded: TAppConfig; Toml: string;
 begin
   Src := TAppConfig.Create;
   try
-    Src.Name     := 'realistic';
-    Src.Version  := '3.1.4';
-    Src.Database := TDatabase.Create;
-    Src.Database.Url            := 'postgres://db.example.com:5432/prod';
-    Src.Database.MaxConnections := 128;
-    Src.Database.ReadOnly       := True;
-
-    for I := 1 to 2 do
-    begin
-      Srv := TServer.Create;
-      Srv.Host    := 'app' + IntToStr(I) + '.example.com';
-      Srv.Port    := 9000 + I;
-      Srv.Enabled := (I mod 2) = 1;
-      Src.Servers.Add(Srv);
-    end;
-    Src.Tags := TArray<string>.Create('prod', 'eu-west', 'critical');
-
     Toml := TTomlMapper.ObjectToTomlString(Src);
-    Dst  := TTomlMapper.TomlToObject<TAppConfig>(Toml);
+    { Toml should be (mostly) empty or contain only the omitted keys' comments. }
+    Loaded := TTomlMapper.TomlToObject<TAppConfig>(Toml);
     try
-      Assert.AreEqual(Src.Name,    Dst.Name);
-      Assert.AreEqual(Src.Version, Dst.Version);
-
-      Assert.IsNotNull(Dst.Database, 'Database must be auto-created on read');
-      Assert.AreEqual(Src.Database.Url,                     Dst.Database.Url);
-      Assert.AreEqual<Integer>(Src.Database.MaxConnections, Dst.Database.MaxConnections);
-      Assert.AreEqual(Src.Database.ReadOnly,                Dst.Database.ReadOnly);
-
-      Assert.IsNotNull(Dst.Servers);
-      Assert.AreEqual<Integer>(2, Dst.Servers.Count);
-      for I := 0 to 1 do
-      begin
-        Assert.AreEqual(Src.Servers[I].Host,             Dst.Servers[I].Host);
-        Assert.AreEqual<Integer>(Src.Servers[I].Port,    Dst.Servers[I].Port);
-        Assert.AreEqual(Src.Servers[I].Enabled,          Dst.Servers[I].Enabled);
-      end;
-
-      Assert.AreEqual<Integer>(3, Length(Dst.Tags));
-      Assert.AreEqual('prod',     Dst.Tags[0]);
-      Assert.AreEqual('eu-west',  Dst.Tags[1]);
-      Assert.AreEqual('critical', Dst.Tags[2]);
+      Assert.AreEqual('',    Loaded.Host);
+      Assert.AreEqual<Integer>(0, Loaded.Port);
+      Assert.IsFalse(Loaded.Enabled);
+      Assert.AreEqual<Double>(0.0, Loaded.Threshold);
+      Assert.AreEqual<Integer>(0, Length(Loaded.Tags));
+      Assert.AreEqual<Integer>(0, Length(Loaded.Limits));
     finally
-      Dst.Free;
+      Loaded.Free;
     end;
   finally
     Src.Free;
@@ -253,6 +157,6 @@ begin
 end;
 
 initialization
-  TDUnitX.RegisterTestFixture(TMapperRoundTripTests);
+  TDUnitX.RegisterTestFixture(TRoundTripTests);
 
 end.

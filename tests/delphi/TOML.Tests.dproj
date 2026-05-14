@@ -123,6 +123,7 @@
         <DCCReference Include="TOML.Tests.Mapper.RecordArrays.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.Dictionaries.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.RoundTrip.pas"/>
+        <DCCReference Include="TOML.Tests.Mapper.RoundTrip.Nested.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.SerializerInfra.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.SerializerWrite.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.SerializerRead.pas"/>
