@@ -16,6 +16,7 @@ uses
   System.Classes,
   System.Rtti,
   System.TypInfo,
+  System.Variants,
   System.Generics.Collections,
   TOML.Types,
   TOML.Mapper.Types,
@@ -62,6 +63,12 @@ type
     function MakeDateTimeValue(const AValue: TValue;
                                const AMember: TTomlMemberDescriptor;
                                AConfig: ITomlMapperConfig): TTOMLValue;
+    /// <summary>Convert a Variant TValue to a TTOMLValue by inspecting the
+    /// runtime VarType. Null and empty variants return nil (caller omits the
+    /// key). Raises ETomlMapperException for unsupported variant types.</summary>
+    function MakeVariantValue(const AValue: TValue;
+                              const AMember: TTomlMemberDescriptor;
+                              const APath: string): TTOMLValue;
   private
     /// <summary>Dispatch a scalar TValue to the appropriate TTOMLValue factory.
     /// Called recursively for array elements. Declared private (not strict private)
@@ -490,10 +497,44 @@ begin
             APath);
         end;
       end;
+
+    tkVariant:
+      Result := MakeVariantValue(AValue, AMember, APath);
   else
     raise ETomlMapperException.Create(
       'Unsupported member kind for ' + AMember.RawName +
       ' (' + IntToStr(Ord(AValue.Kind)) + ')', APath);
+  end;
+end;
+
+function TTomlWriter.MakeVariantValue(const AValue: TValue;
+  const AMember: TTomlMemberDescriptor; const APath: string): TTOMLValue;
+var
+  V:  Variant;
+  VT: TVarType;
+begin
+  V  := AValue.AsVariant;
+  VT := VarType(V) and varTypeMask;
+
+  if VarIsNull(V) or VarIsEmpty(V) then
+    Exit(nil);   // omit null/empty variants regardless of IncludeMode
+
+  case VT of
+    varSmallInt, varInteger, varShortInt, varByte, varWord, varLongWord,
+    varInt64, varUInt64:
+      Result := TTOMLInteger.Create(Int64(V));
+    varSingle, varDouble, varCurrency:
+      Result := TTOMLFloat.Create(Double(V));
+    varBoolean:
+      Result := TTOMLBoolean.Create(Boolean(V));
+    varOleStr, varString, varUString:
+      Result := TTOMLString.Create(VarToStr(V), tssBasic);
+    varDate:
+      Result := TTOMLDateTime.Create(TDateTime(V));
+  else
+    raise ETomlMapperException.Create(
+      'Unsupported Variant type ' + IntToStr(VT) + ' for ' + AMember.RawName,
+      APath);
   end;
 end;
 
