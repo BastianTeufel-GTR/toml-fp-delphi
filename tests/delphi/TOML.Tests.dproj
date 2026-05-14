@@ -74,6 +74,7 @@
         <DCCReference Include="..\..\src\TOML.Mapper.Config.pas"/>
         <DCCReference Include="..\..\src\TOML.Mapper.Writer.pas"/>
         <DCCReference Include="..\..\src\TOML.Mapper.Reader.pas"/>
+        <DCCReference Include="..\..\src\TOML.Mapper.Nullables.pas"/>
         <DCCReference Include="..\..\src\TOML.Mapper.Serializers.RTL.pas"/>
         <DCCReference Include="..\..\src\TOML.Mapper.pas"/>
         <DCCReference Include="TOML.Tests.NestedKeys.pas"/>
@@ -88,6 +89,7 @@
         <DCCReference Include="TOML.Tests.Mapper.ContainerKind.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.InlineAttr.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.MemberEnumeration.pas"/>
+        <DCCReference Include="TOML.Tests.Mapper.NullableScalars.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.NestedRollback.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.Config.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.RttiCache.pas"/>
