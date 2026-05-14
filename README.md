@@ -31,6 +31,13 @@ A robust [TOML (Tom's Obvious, Minimal Language)](https://toml.io/) parser and s
   - [Quick Start](#quick-start)
     - [Basic Usage](#basic-usage)
     - [Writing TOML Files](#writing-toml-files)
+  - [Object Mapper](#object-mapper)
+    - [Quick start](#quick-start-1)
+    - [Supported member types](#supported-member-types)
+    - [Attribute reference](#attribute-reference)
+    - [Configuration](#configuration)
+    - [Error handling](#error-handling)
+    - [Working example](#working-example)
   - [Documentation](#documentation)
     - [Common Use Cases](#common-use-cases)
       - [Working with Arrays](#working-with-arrays)
@@ -71,6 +78,7 @@ TOML-FP provides a complete solution for working with TOML configuration files i
 - **Memory Management:** Automatic cleanup with proper object lifecycle management
 - **Error Handling:** Detailed error messages and exception handling
 - **Serialization:** Convert Pascal objects to TOML and back with correct full-path headers for nested structures
+- **Object Mapper:** RTTI-driven mapping between Delphi objects and TOML — supports scalars, nested objects, lists/arrays, dictionaries, `Nullable<T>`, `Variant`, and pluggable custom serializers/factories. See [Object Mapper](#object-mapper).
 - **Implicit Table Merging:** Dotted keys with shared prefixes automatically merge into the correct table hierarchy
 - **Documentation:** Comprehensive examples and API documentation
 - **Test Suite:** DUnitX test suite for Delphi 12 (35 tests) plus fpcunit suite for Free Pascal
@@ -81,6 +89,11 @@ TOML-FP provides a complete solution for working with TOML configuration files i
 - [ ] More tests for error handling: Robust testing of invalid inputs and ensuring appropriate error messages or handling mechanisms
 - [ ] Performance optimization for large TOML files
 - [ ] Additional examples for common use cases
+- [ ] Future mapper enhancements:
+  - [ ] `[TomlCreator]` / `[TomlInject]` for constructor-based deserialization
+  - [ ] `[TomlSetter]` / `[TomlGetter]` for method-based property access
+  - [ ] `[TomlSection]` for explicit section-name overrides on nested classes
+  - [ ] Schema generation from annotated classes
 
 ## Requirements
 
@@ -199,6 +212,155 @@ begin
   end.
 end.
 ```
+
+## Object Mapper
+
+The `TTomlMapper` class converts Delphi objects to TOML and back using RTTI. No glue code per type — declare your classes, then call one function.
+
+### Quick start
+
+```pascal
+uses
+  System.Generics.Collections,
+  TOML.Mapper,
+  TOML.Mapper.Config;
+
+type
+  TServer = class
+  public
+    Host: string;
+    Port: Integer;
+  end;
+
+  TAppConfig = class
+  public
+    Name:    string;
+    Servers: TObjectList<TServer>;
+    constructor Create;
+    destructor Destroy; override;
+  end;
+
+constructor TAppConfig.Create;
+begin
+  inherited;
+  Servers := TObjectList<TServer>.Create(True);
+end;
+
+destructor TAppConfig.Destroy;
+begin
+  Servers.Free;
+  inherited;
+end;
+
+var
+  Cfg:  TAppConfig;
+  Echo: TAppConfig;
+  Toml: string;
+begin
+  Cfg := TAppConfig.Create;
+  try
+    Cfg.Name := 'demo';
+    // populate Cfg.Servers …
+    Toml := TTomlMapper.ObjectToTomlString(Cfg);
+    Echo := TTomlMapper.TomlToObject<TAppConfig>(Toml);
+    try
+      // use Echo …
+    finally
+      Echo.Free;
+    end;
+  finally
+    Cfg.Free;
+  end;
+end;
+```
+
+> [!NOTE]
+> The default member-name casing is **snake_case** (`tmcSnake`). Pass `TTomlMapperConfig.Pascal` to preserve member names as-is, or build a custom `ITomlMapperConfig` with the strategy you need.
+
+> [!NOTE]
+> Nested class members (e.g. `Database: TDatabase`) and list members (e.g. `Servers: TObjectList<TServer>`) must be allocated by the destination class's own constructor. `TomlToObject<T>` calls the parameterless constructor on the root only.
+
+### Supported member types
+
+| Pascal type | TOML kind |
+|---|---|
+| `Integer`, `Int64` | integer |
+| `Double`, `Single`, `Extended` | float |
+| `string`, `WideString`, `UnicodeString` | string |
+| `Boolean` | boolean |
+| `TDateTime` | datetime (style configurable via `[TomlDateTime]`) |
+| Class types | inline or `[section]` table |
+| Records | inline table |
+| `TObjectList<T>` | array of tables |
+| `TArray<T>` for primitive T | inline array |
+| `TDictionary<string, T>` | table |
+| `Nullable<T>` (`TOML.Mapper.Nullables`) | omitted when null, otherwise the inner value |
+| `Variant` | dispatched on `TVarData.VType` |
+| `TBytes` | base64 string (built-in `TTomlBytesSerializer`) |
+| `TGUID` | string (built-in `TTomlGuidSerializer`) |
+| `TStrings`/`TStringList` | array of strings (built-in `TTomlStringListSerializer`) |
+
+### Attribute reference
+
+| Attribute | Purpose |
+|---|---|
+| `[TomlKey('alias')]` | Override the TOML key for one member |
+| `[TomlIgnore]` | Skip a member in both directions |
+| `[TomlInclude(timNotEmpty)]` | Omit empty / zero-default values from output |
+| `[TomlInline]` | Force inline-table emission for a nested class/record |
+| `[TomlFormat(tifHex)]` | Integer literal style (`tifDecimal`, `tifHex`, `tifOct`, `tifBin`, `tifUnderscore`) |
+| `[TomlMultiline(tmsBasic)]` | Force multi-line basic / literal string style |
+| `[TomlDateTime(tdkLocalDate)]` | TOML datetime variant for a `TDateTime` member |
+| `[TomlSerializer(TMySer)]` | Custom serializer for the member's type |
+| `[TomlFactory(TMyFactory)]` | Factory for an interface- or class-typed polymorphic member |
+| `[TomlItemFactory(TMyFactory)]` | Factory for elements of a `TObjectList<T>` |
+
+### Configuration
+
+`TTomlMapperConfig` controls casing, member visibility, error handling, and registered serializers/factories. The default config auto-registers built-in serializers for `TGUID`, `TBytes`, `TStrings`, and pass-through `TTOMLValue`.
+
+```pascal
+uses TOML.Mapper.Config;
+
+var
+  Config: ITomlMapperConfig;
+begin
+  Config := TTomlMapperConfig.Default;
+  Config.MemberCase := tmcSnake;       // default; tmcPascal / tmcCamel / tmcKebab / tmcScreamingSnake also available
+  Config.ErrorMode  := temCollect;     // collect non-fatal errors instead of raising
+  Config.RegisterSerializer(TMyTypeSerializer);
+  Config.RegisterFactory(TMyPolymorphicFactory);
+  TTomlMapper.ObjectToTomlString(Cfg, Config);
+end;
+```
+
+Shorthand factories:
+
+- `TTomlMapperConfig.Default` — snake_case keys, raise on error, bundled RTL serializers registered.
+- `TTomlMapperConfig.Pascal` — same as Default but `MemberCase := tmcPascal`.
+
+### Error handling
+
+Two modes are available via `Config.ErrorMode`:
+
+- **`temRaise` (default)** — raise `ETomlMapperException` whose `Path` carries a structured breadcrumb like `database.replicas[2].port`.
+- **`temCollect`** — capture each per-member failure into an `ITomlMapperErrors` collector. The offending field is left at its zero-initialised default and processing continues. Retrieve the collector after the call:
+
+```pascal
+var
+  Errs: ITomlMapperErrors;
+  I:    Integer;
+begin
+  // … after TomlToObject<T> with temCollect …
+  Errs := TTomlMapper.GetLastErrors;
+  for I := 0 to Errs.Count - 1 do
+    Writeln(Errs[I].Path, ': ', Errs[I].Message);
+end;
+```
+
+### Working example
+
+A runnable end-to-end console example lives in `examples/MapperDemo/`. Open `MapperDemo.dproj` in Delphi, build, and run from the project directory so `sample.toml` is found in the current directory.
 
 ## Documentation
 
