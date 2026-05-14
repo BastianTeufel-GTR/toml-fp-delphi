@@ -262,6 +262,9 @@ type
 
 implementation
 
+uses
+  TOML.Mapper.Serializers.RTL;
+
 { TTomlMapperConfig }
 
 constructor TTomlMapperConfig.Create;
@@ -527,9 +530,16 @@ end;
 { Presets }
 
 class function TTomlMapperConfig.Default: ITomlMapperConfig;
+var
+  Cfg: ITomlMapperConfig;
 begin
   { Constructor defaults already match the Default preset }
-  Result := TTomlMapperConfig.Create;
+  Cfg := TTomlMapperConfig.Create;
+  Cfg.RegisterSerializer(TTomlStringListSerializer);
+  Cfg.RegisterSerializer(TTomlGuidSerializer);
+  Cfg.RegisterSerializer(TTomlBytesSerializer);
+  Cfg.RegisterSerializer(TTomlTomlValueSerializer);
+  Result := Cfg;
 end;
 
 class function TTomlMapperConfig.Snake: ITomlMapperConfig;

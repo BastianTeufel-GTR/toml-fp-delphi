@@ -6,7 +6,7 @@ uses
   DUnitX.TestFramework,
   System.SysUtils, System.Classes,
   TOML.Types,
-  TOML.Mapper, TOML.Mapper.Config, TOML.Mapper.Serializers.RTL;
+  TOML.Mapper, TOML.Mapper.Config;
 
 type
   TS5L_Notes = class
@@ -35,16 +35,14 @@ begin Items.Free; inherited; end;
 
 procedure TStringListSerializerTests.WritesAsArrayOfStrings;
 var
-  Cfg: ITomlMapperConfig;
   N:   TS5L_Notes;
   T:   TTOMLTable; V: TTOMLValue; A: TTOMLArray;
 begin
-  Cfg := TTomlMapperConfig.Default.RegisterSerializer(TTomlStringListSerializer);
   N := TS5L_Notes.Create;
   try
     N.Title := 't';
     N.Items.Add('a'); N.Items.Add('b');
-    T := TTomlMapper.ObjectToToml(N, Cfg);
+    T := TTomlMapper.ObjectToToml(N);
     try
       Assert.IsTrue(T.TryGetValue('items', V));
       A := V as TTOMLArray;
@@ -59,11 +57,9 @@ procedure TStringListSerializerTests.ReadsFromArrayOfStrings;
 const SRC = 'title = "t"' + sLineBreak +
             'items = ["x", "y", "z"]' + sLineBreak;
 var
-  Cfg: ITomlMapperConfig;
   N:   TS5L_Notes;
 begin
-  Cfg := TTomlMapperConfig.Default.RegisterSerializer(TTomlStringListSerializer);
-  N := TTomlMapper.TomlToObject<TS5L_Notes>(SRC, Cfg);
+  N := TTomlMapper.TomlToObject<TS5L_Notes>(SRC);
   try
     Assert.AreEqual<Int64>(3, N.Items.Count);
     Assert.AreEqual('y', N.Items[1]);
@@ -72,17 +68,15 @@ end;
 
 procedure TStringListSerializerTests.RoundTrips;
 var
-  Cfg: ITomlMapperConfig;
   Src, Dst: TS5L_Notes;
   Toml: string;
 begin
-  Cfg := TTomlMapperConfig.Default.RegisterSerializer(TTomlStringListSerializer);
   Src := TS5L_Notes.Create;
   try
     Src.Title := 'r';
     Src.Items.Add('one'); Src.Items.Add('two'); Src.Items.Add('three');
-    Toml := TTomlMapper.ObjectToTomlString(Src, Cfg);
-    Dst  := TTomlMapper.TomlToObject<TS5L_Notes>(Toml, Cfg);
+    Toml := TTomlMapper.ObjectToTomlString(Src);
+    Dst  := TTomlMapper.TomlToObject<TS5L_Notes>(Toml);
     try
       Assert.AreEqual<Int64>(3, Dst.Items.Count);
       Assert.AreEqual('three', Dst.Items[2]);

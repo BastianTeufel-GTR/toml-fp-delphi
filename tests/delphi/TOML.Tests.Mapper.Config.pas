@@ -255,10 +255,11 @@ end;
 procedure TTomlMapperConfigTests.RegisterSerializer_AppendsToList;
 var C: ITomlMapperConfig;
 begin
+  { Default pre-registers 4 bundled serializers; adding 2 more gives 6. }
   C := TTomlMapperConfig.Default
     .RegisterSerializer(TObject)
     .RegisterSerializer(TInterfacedObject);
-  Assert.AreEqual(2, Integer(Length(C.GetRegisteredSerializers)));
+  Assert.AreEqual(6, Integer(Length(C.GetRegisteredSerializers)));
 end;
 
 procedure TTomlMapperConfigTests.RegisterFactory_AppendsToList;

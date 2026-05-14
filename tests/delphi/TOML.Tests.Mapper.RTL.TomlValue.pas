@@ -12,7 +12,7 @@ uses
   DUnitX.TestFramework,
   System.SysUtils,
   TOML.Types,
-  TOML.Mapper, TOML.Mapper.Config, TOML.Mapper.Serializers.RTL;
+  TOML.Mapper, TOML.Mapper.Config;
 
 type
   TS5V_Wrap = class
@@ -41,11 +41,9 @@ end;
 procedure TTomlValuePassThroughTests.ReadsScalarStringIntoTTOMLValue;
 const SRC = 'name = "n"' + sLineBreak + 'raw = "hello"' + sLineBreak;
 var
-  Cfg: ITomlMapperConfig;
   W:   TS5V_Wrap;
 begin
-  Cfg := TTomlMapperConfig.Default.RegisterSerializer(TTomlTomlValueSerializer);
-  W := TTomlMapper.TomlToObject<TS5V_Wrap>(SRC, Cfg);
+  W := TTomlMapper.TomlToObject<TS5V_Wrap>(SRC);
   try
     Assert.IsNotNull(W.Raw);
     Assert.IsTrue(W.Raw is TTOMLString);
@@ -56,11 +54,9 @@ end;
 procedure TTomlValuePassThroughTests.ReadsScalarIntegerIntoTTOMLValue;
 const SRC = 'name = "n"' + sLineBreak + 'raw = 42' + sLineBreak;
 var
-  Cfg: ITomlMapperConfig;
   W:   TS5V_Wrap;
 begin
-  Cfg := TTomlMapperConfig.Default.RegisterSerializer(TTomlTomlValueSerializer);
-  W := TTomlMapper.TomlToObject<TS5V_Wrap>(SRC, Cfg);
+  W := TTomlMapper.TomlToObject<TS5V_Wrap>(SRC);
   try
     Assert.IsTrue(W.Raw is TTOMLInteger);
     Assert.AreEqual<Int64>(42, TTOMLInteger(W.Raw).Value);
@@ -69,17 +65,15 @@ end;
 
 procedure TTomlValuePassThroughTests.RoundTripsStringMember;
 var
-  Cfg: ITomlMapperConfig;
   Src, Dst: TS5V_Wrap;
   Toml: string;
 begin
-  Cfg := TTomlMapperConfig.Default.RegisterSerializer(TTomlTomlValueSerializer);
   Src := TS5V_Wrap.Create;
   try
     Src.Name := 'r';
     Src.Raw  := TTOMLString.Create('inside', tssBasic);
-    Toml := TTomlMapper.ObjectToTomlString(Src, Cfg);
-    Dst  := TTomlMapper.TomlToObject<TS5V_Wrap>(Toml, Cfg);
+    Toml := TTomlMapper.ObjectToTomlString(Src);
+    Dst  := TTomlMapper.TomlToObject<TS5V_Wrap>(Toml);
     try
       Assert.IsTrue(Dst.Raw is TTOMLString);
       Assert.AreEqual('inside', TTOMLString(Dst.Raw).Value);
