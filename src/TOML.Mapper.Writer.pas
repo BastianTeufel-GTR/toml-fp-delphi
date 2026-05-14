@@ -33,6 +33,10 @@ type
     /// <summary>Cache shared across recursive WriteObject calls so that the
     /// same RTTI metadata is reused for nested class serialization.</summary>
     FCache: TTomlRttiCache;
+    /// <summary>Error collector populated during a temCollect write. Nil when
+    /// ErrorMode = temRaise. Created by the outermost WriteObject call and
+    /// inherited (not replaced) by recursive nested calls.</summary>
+    FErrors: ITomlMapperErrors;
     /// <summary>Singleton serializer instances keyed by serializer class.
     /// Shared across all TTomlWriter instances; created/freed by class lifecycle.</summary>
     class var FSerializerInstances: TDictionary<TTomlCustomSerializerClass, TTomlCustomSerializer>;
@@ -155,6 +159,10 @@ type
                          AConfig: ITomlMapperConfig;
                          ACache: TTomlRttiCache;
                          AInline: Boolean = False): TTOMLTable;
+    /// <summary>Return the error collector populated during the most recent
+    /// temCollect write. Non-nil only when WriteObject ran with
+    /// ErrorMode = temCollect.</summary>
+    function GetErrors: ITomlMapperErrors;
   end;
 
 implementation
@@ -966,6 +974,11 @@ begin
       ATable.AddComment(TomlCommentAttribute(A).Text);
 end;
 
+function TTomlWriter.GetErrors: ITomlMapperErrors;
+begin
+  Result := FErrors;
+end;
+
 function TTomlWriter.WriteObject(AObject: TObject;
   AConfig: ITomlMapperConfig; ACache: TTomlRttiCache;
   AInline: Boolean): TTOMLTable;
@@ -982,6 +995,11 @@ begin
 
   PrevCache := FCache;
   FCache    := ACache;
+  { Create the error collector only at the outermost WriteObject entry.
+    Recursive calls (nested class members) see FErrors <> nil and reuse it,
+    accumulating all errors into a single top-level collector. }
+  if FErrors = nil then
+    FErrors := TTomlMapperErrors.Create;
   Result    := TTOMLTable.Create(AInline);
   try
     Opts    := OptionsFromConfig(AConfig);
@@ -992,19 +1010,33 @@ begin
 
     for Member in Members do
     begin
-      if Member.RttiField <> nil then
-        V := Member.RttiField.GetValue(AObject)
-      else
-        V := Member.RttiProp.GetValue(AObject);
+      try
+        if Member.RttiField <> nil then
+          V := Member.RttiField.GetValue(AObject)
+        else
+          V := Member.RttiProp.GetValue(AObject);
 
-      if not ShouldInclude(Member, V, AConfig) then Continue;
+        if not ShouldInclude(Member, V, AConfig) then Continue;
 
-      if AConfig.GetEmitComments then
-        EmitMemberComments(Member, Result);
+        if AConfig.GetEmitComments then
+          EmitMemberComments(Member, Result);
 
-      Value := MakeScalarValue(V, Member, AConfig, Member.Key);
-      if Value = nil then Continue;   // null Nullable<T> -> omit
-      Result.Add(Member.Key, Value);
+        Value := MakeScalarValue(V, Member, AConfig, Member.Key);
+        if Value = nil then Continue;   // null Nullable<T> -> omit
+        Result.Add(Member.Key, Value);
+      except
+        on E: Exception do
+        begin
+          if AConfig.GetErrorMode = temCollect then
+          begin
+            if FErrors <> nil then
+              FErrors.Add(Member.Key, E.Message);
+            Continue;
+          end
+          else
+            raise;
+        end;
+      end;
     end;
   except
     FCache := PrevCache;

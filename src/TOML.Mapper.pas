@@ -99,7 +99,13 @@ begin
     Config := TTomlMapperConfig.Default;
   Writer := TTomlWriter.Create;
   try
-    Result := Writer.WriteObject(AObject, Config, Cache);
+    try
+      Result := Writer.WriteObject(AObject, Config, Cache);
+      FLastErrors := Writer.GetErrors;
+    except
+      FLastErrors := Writer.GetErrors;
+      raise;
+    end;
   finally
     Writer.Free;
   end;
