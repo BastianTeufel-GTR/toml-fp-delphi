@@ -83,7 +83,8 @@ uses
   TOML.Tests.Mapper.InterfaceMember in 'TOML.Tests.Mapper.InterfaceMember.pas',
   TOML.Tests.Mapper.NullableRoundTrip in 'TOML.Tests.Mapper.NullableRoundTrip.pas',
   TOML.Tests.Mapper.Variant in 'TOML.Tests.Mapper.Variant.pas',
-  TOML.Tests.Mapper.CollectMode in 'TOML.Tests.Mapper.CollectMode.pas';
+  TOML.Tests.Mapper.CollectMode in 'TOML.Tests.Mapper.CollectMode.pas',
+  TOML.Tests.Mapper.ErrorPaths in 'TOML.Tests.Mapper.ErrorPaths.pas';
 
 var
   Runner: ITestRunner;
