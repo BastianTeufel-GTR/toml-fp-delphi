@@ -16,6 +16,7 @@ uses
   System.Classes,
   System.Rtti,
   System.TypInfo,
+  System.Generics.Collections,
   TOML.Types,
   TOML.Mapper.Types,
   TOML.Mapper.Attributes,
@@ -31,6 +32,14 @@ type
     /// <summary>Cache shared across recursive WriteObject calls so that the
     /// same RTTI metadata is reused for nested class serialization.</summary>
     FCache: TTomlRttiCache;
+    /// <summary>Singleton serializer instances keyed by serializer class.
+    /// Shared across all TTomlWriter instances; created/freed by class lifecycle.</summary>
+    class var FSerializerInstances: TDictionary<TTomlCustomSerializerClass, TTomlCustomSerializer>;
+    class constructor ClassCreate;
+    class destructor  ClassDestroy;
+    /// <summary>Return (or create) a singleton instance of AClass.</summary>
+    class function GetSerializerInstance(
+      AClass: TTomlCustomSerializerClass): TTomlCustomSerializer;
     /// <summary>Build enumeration options from the supplied config interface.</summary>
     function OptionsFromConfig(AConfig: ITomlMapperConfig): TTomlEnumerationOptions;
     /// <summary>Convert a TValue holding any integer kind to a TTOMLInteger.
@@ -53,12 +62,15 @@ type
     function MakeDateTimeValue(const AValue: TValue;
                                const AMember: TTomlMemberDescriptor;
                                AConfig: ITomlMapperConfig): TTOMLValue;
+  private
     /// <summary>Dispatch a scalar TValue to the appropriate TTOMLValue factory.
-    /// Called recursively for array elements.</summary>
+    /// Called recursively for array elements. Declared private (not strict private)
+    /// so TTomlWriterContext in the same unit can call it.</summary>
     function MakeScalarValue(const AValue: TValue;
                              const AMember: TTomlMemberDescriptor;
                              AConfig: ITomlMapperConfig;
                              const APath: string): TTOMLValue;
+  strict private
     /// <summary>Convert a dynamic-array TValue to a TTOMLArray by recursing
     /// into MakeScalarValue for each element.</summary>
     function MakeArrayValue(const AValue: TValue;
@@ -170,7 +182,76 @@ begin
     Result := Result or (Int64(P[I]) shl (I * 8));
 end;
 
+{ TTomlWriterContext }
+
+type
+  TTomlWriterContext = class(TInterfacedObject, ITomlSerializerContext)
+  strict private
+    FWriter: TTomlWriter;
+    FConfig: ITomlMapperConfig;
+    FMember: TTomlMemberDescriptor;
+    FPath:   string;
+  public
+    constructor Create(AWriter: TTomlWriter; AConfig: ITomlMapperConfig;
+                       const AMember: TTomlMemberDescriptor;
+                       const APath: string);
+    function  GetConfig: IInterface;
+    function  WriteValue(const AValue: TValue): TTOMLValue;
+    procedure LogError(const AMessage: string);
+  end;
+
+constructor TTomlWriterContext.Create(AWriter: TTomlWriter;
+  AConfig: ITomlMapperConfig; const AMember: TTomlMemberDescriptor;
+  const APath: string);
+begin
+  inherited Create;
+  FWriter := AWriter;
+  FConfig := AConfig;
+  FMember := AMember;
+  FPath   := APath;
+end;
+
+function TTomlWriterContext.GetConfig: IInterface;
+begin
+  Result := FConfig;
+end;
+
+function TTomlWriterContext.WriteValue(const AValue: TValue): TTOMLValue;
+begin
+  Result := FWriter.MakeScalarValue(AValue, FMember, FConfig, FPath);
+end;
+
+procedure TTomlWriterContext.LogError(const AMessage: string);
+begin
+  raise ETomlMapperException.Create(AMessage, FPath);
+end;
+
 { TTomlWriter }
+
+class constructor TTomlWriter.ClassCreate;
+begin
+  FSerializerInstances :=
+    TDictionary<TTomlCustomSerializerClass, TTomlCustomSerializer>.Create;
+end;
+
+class destructor TTomlWriter.ClassDestroy;
+var
+  Pair: TPair<TTomlCustomSerializerClass, TTomlCustomSerializer>;
+begin
+  for Pair in FSerializerInstances do
+    Pair.Value.Free;
+  FSerializerInstances.Free;
+end;
+
+class function TTomlWriter.GetSerializerInstance(
+  AClass: TTomlCustomSerializerClass): TTomlCustomSerializer;
+begin
+  if not FSerializerInstances.TryGetValue(AClass, Result) then
+  begin
+    Result := AClass.Create;
+    FSerializerInstances.Add(AClass, Result);
+  end;
+end;
 
 function TTomlWriter.OptionsFromConfig(
   AConfig: ITomlMapperConfig): TTomlEnumerationOptions;
@@ -307,7 +388,21 @@ function TTomlWriter.MakeScalarValue(const AValue: TValue;
 var
   TI:         PTypeInfo;
   MemberType: TRttiType;
+  Resolution: TTomlSerializerResolution;
+  Serializer: TTomlCustomSerializer;
+  Context:    ITomlSerializerContext;
 begin
+  { Custom-serializer dispatch: check before the built-in kind switch. }
+  Resolution := ResolveCustomSerializer(AValue.TypeInfo, AMember.Attributes,
+                                        AConfig, 'W');
+  if Resolution.Source <> tsrNone then
+  begin
+    Serializer := GetSerializerInstance(Resolution.SerializerClass);
+    Context    := TTomlWriterContext.Create(Self, AConfig, AMember, APath);
+    Result     := Serializer.Serialize(AValue, Context);
+    Exit;
+  end;
+
   TI := AValue.TypeInfo;
   case AValue.Kind of
     tkInteger, tkInt64:
