@@ -1,0 +1,22 @@
+Name = "ProductionCluster"
+Version = "2.4.0"
+
+[Database]
+Url = "postgres://db.internal:5432/app"
+MaxConnections = 50
+ReadOnly = false
+
+[[Servers]]
+Host = "web-1.prod"
+Port = 8080
+Enabled = true
+
+[[Servers]]
+Host = "web-2.prod"
+Port = 8080
+Enabled = true
+
+[[Servers]]
+Host = "web-3.staging"
+Port = 8081
+Enabled = false
