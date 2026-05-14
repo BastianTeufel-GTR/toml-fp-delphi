@@ -15,6 +15,7 @@ uses
   System.Generics.Collections,
   System.Rtti,
   System.TypInfo,
+  System.Variants,
   TOML.Types,
   TOML.Mapper.Types,
   TOML.Mapper.Attributes,
@@ -93,6 +94,7 @@ type
                                  AConfig: ITomlMapperConfig;
                                  AInstance: TObject;
                                  const APath: string): TValue;
+    function ReadVariantValue(AToml: TTOMLValue; const APath: string): TValue;
     function DictOwnsValues(ADict: TObject): Boolean;
     function ReadDictionaryValue(AToml: TTOMLValue; ATarget: TRttiType;
                                  const AMember: TTomlMemberDescriptor;
@@ -623,6 +625,9 @@ begin
     tkDynArray:
       Result := ReadArrayValue(AToml, ATarget, AMember, AConfig, APath);
 
+    tkVariant:
+      Result := ReadVariantValue(AToml, APath);
+
     tkSet:
       Result := ReadSetValue(AToml, ATarget, AMember, APath);
 
@@ -979,6 +984,32 @@ begin
     Ctx.Free;
   end;
   Result := TValue.From<TObject>(ListObj);
+end;
+
+function TTomlReader.ReadVariantValue(AToml: TTOMLValue;
+  const APath: string): TValue;
+var
+  V: Variant;
+begin
+  if AToml = nil then
+  begin
+    V := Null;
+    Exit(TValue.FromVariant(V));
+  end;
+  if AToml is TTOMLInteger then
+    V := TTOMLInteger(AToml).Value
+  else if AToml is TTOMLFloat then
+    V := TTOMLFloat(AToml).Value
+  else if AToml is TTOMLBoolean then
+    V := TTOMLBoolean(AToml).Value
+  else if AToml is TTOMLString then
+    V := TTOMLString(AToml).Value
+  else if AToml is TTOMLDateTime then
+    V := TTOMLDateTime(AToml).Value
+  else
+    raise ETomlMapperException.Create(
+      'Cannot convert ' + AToml.ClassName + ' to Variant', APath);
+  Result := TValue.FromVariant(V);
 end;
 
 function TTomlReader.DictOwnsValues(ADict: TObject): Boolean;

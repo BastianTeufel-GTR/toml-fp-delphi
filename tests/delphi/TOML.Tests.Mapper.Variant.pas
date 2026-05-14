@@ -106,13 +106,31 @@ begin
 end;
 
 procedure TVariantRoundTripTests.RoundTrips_Integer;
+var Src, Dst: TS6V_Box; Toml: string;
 begin
-  // Round-trip body lands in Task 5
+  Src := TS6V_Box.Create;
+  try
+    Src.Name := 'r'; Src.Any := 99;
+    Toml := TTomlMapper.ObjectToTomlString(Src);
+    Dst  := TTomlMapper.TomlToObject<TS6V_Box>(Toml);
+    try
+      Assert.AreEqual<Int64>(99, Integer(Dst.Any));
+    finally Dst.Free; end;
+  finally Src.Free; end;
 end;
 
 procedure TVariantRoundTripTests.RoundTrips_String;
+var Src, Dst: TS6V_Box; Toml: string;
 begin
-  // Round-trip body lands in Task 5
+  Src := TS6V_Box.Create;
+  try
+    Src.Name := 'r'; Src.Any := 'world';
+    Toml := TTomlMapper.ObjectToTomlString(Src);
+    Dst  := TTomlMapper.TomlToObject<TS6V_Box>(Toml);
+    try
+      Assert.AreEqual('world', string(Dst.Any));
+    finally Dst.Free; end;
+  finally Src.Free; end;
 end;
 
 initialization
