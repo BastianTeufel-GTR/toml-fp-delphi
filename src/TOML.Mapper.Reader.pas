@@ -781,19 +781,29 @@ function TTomlReader.ReadClassArrayValue(AToml: TTOMLValue; ATarget: TRttiType;
   const AMember: TTomlMemberDescriptor; AConfig: ITomlMapperConfig;
   const APath: string): TValue;
 var
-  Src:       TTOMLArray;
-  ElemRT:    TRttiType;
-  ElemClass: TClass;
-  Elems:     array of TValue;
-  I:         Integer;
-  Obj:       TObject;
-  ItemTab:   TTOMLValue;
+  Src:            TTOMLArray;
+  ElemRT:         TRttiType;
+  ElemClass:      TClass;
+  Elems:          array of TValue;
+  I:              Integer;
+  Obj:            TObject;
+  ItemTab:        TTOMLValue;
+  ItemFactoryAttr: TomlItemFactoryAttribute;
+  Factory:        TTomlFactory;
 begin
   if not (AToml is TTOMLArray) then
     raise ETomlMapperException.Create('Expected array at ' + APath, APath);
   Src       := TTOMLArray(AToml);
   ElemRT    := TRttiDynamicArrayType(ATarget).ElementType;
   ElemClass := TRttiInstanceType(ElemRT).MetaclassType;
+
+  ItemFactoryAttr := TTomlAttr.Find<TomlItemFactoryAttribute>(AMember.Attributes);
+  if (ItemFactoryAttr <> nil) and (ItemFactoryAttr.FactoryClass <> nil) and
+     ItemFactoryAttr.FactoryClass.InheritsFrom(TTomlFactory) then
+    Factory := GetFactoryInstance(TTomlFactoryClass(ItemFactoryAttr.FactoryClass))
+  else
+    Factory := nil;
+
   SetLength(Elems, Src.Count);
   for I := 0 to Src.Count - 1 do
   begin
@@ -803,7 +813,18 @@ begin
         'Expected table in class array at ' +
         APath + '[' + IntToStr(I) + ']',
         APath + '[' + IntToStr(I) + ']');
-    Obj := CreateAutoInstance(ElemClass);
+    if Factory <> nil then
+    begin
+      Obj := Factory.Build(ElemRT, TTOMLTable(ItemTab));
+      if Obj = nil then
+        raise ETomlMapperException.Create(
+          'ItemFactory returned nil for ' + AMember.RawName +
+          '[' + IntToStr(I) + ']', APath);
+      if FAutoCreated <> nil then
+        FAutoCreated.Add(Obj);
+    end
+    else
+      Obj := CreateAutoInstance(ElemClass);
     PopulateObject(Obj, TTOMLTable(ItemTab), AConfig, FCache);
     Elems[I] := TValue.From<TObject>(Obj);
   end;
@@ -834,19 +855,21 @@ function TTomlReader.ReadObjectListValue(AToml: TTOMLValue; ATarget: TRttiType;
   const AMember: TTomlMemberDescriptor; AConfig: ITomlMapperConfig;
   AInstance: TObject; const APath: string): TValue;
 var
-  Src:       TTOMLArray;
-  Ctx:       TRttiContext;
-  RType:     TRttiType;
-  ListObj:   TObject;
-  ClearM:    TRttiMethod;
-  AddM:      TRttiMethod;
-  ItemRT:    TRttiType;
-  ItemKind:  TClass;
-  I:         Integer;
-  Obj:       TObject;
-  ItemTab:   TTOMLValue;
-  ExistingV: TValue;
-  Idx:       Integer;
+  Src:             TTOMLArray;
+  Ctx:             TRttiContext;
+  RType:           TRttiType;
+  ListObj:         TObject;
+  ClearM:          TRttiMethod;
+  AddM:            TRttiMethod;
+  ItemRT:          TRttiType;
+  ItemKind:        TClass;
+  I:               Integer;
+  Obj:             TObject;
+  ItemTab:         TTOMLValue;
+  ExistingV:       TValue;
+  Idx:             Integer;
+  ItemFactoryAttr: TomlItemFactoryAttribute;
+  Factory:         TTomlFactory;
 begin
   if not (AToml is TTOMLArray) then
     raise ETomlMapperException.Create('Expected array at ' + APath, APath);
@@ -862,6 +885,13 @@ begin
       'List "' + AMember.RawName +
       '" must be pre-constructed (auto-create unsupported for TObjectList/TList)',
       APath);
+
+  ItemFactoryAttr := TTomlAttr.Find<TomlItemFactoryAttribute>(AMember.Attributes);
+  if (ItemFactoryAttr <> nil) and (ItemFactoryAttr.FactoryClass <> nil) and
+     ItemFactoryAttr.FactoryClass.InheritsFrom(TTomlFactory) then
+    Factory := GetFactoryInstance(TTomlFactoryClass(ItemFactoryAttr.FactoryClass))
+  else
+    Factory := nil;
 
   Ctx := TRttiContext.Create;
   try
@@ -883,7 +913,18 @@ begin
         raise ETomlMapperException.Create(
           'Expected table at ' + APath + '[' + IntToStr(I) + ']',
           APath + '[' + IntToStr(I) + ']');
-      Obj := CreateAutoInstance(ItemKind);
+      if Factory <> nil then
+      begin
+        Obj := Factory.Build(ItemRT, ItemTab);
+        if Obj = nil then
+          raise ETomlMapperException.Create(
+            'ItemFactory returned nil for ' + AMember.RawName +
+            '[' + IntToStr(I) + ']', APath);
+        if FAutoCreated <> nil then
+          FAutoCreated.Add(Obj);
+      end
+      else
+        Obj := CreateAutoInstance(ItemKind);
       PopulateObject(Obj, TTOMLTable(ItemTab), AConfig, FCache);
       AddM.Invoke(ListObj, [Obj]);
       // If the list owns its items, remove from rollback tracker to avoid
