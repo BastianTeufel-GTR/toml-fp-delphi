@@ -80,7 +80,8 @@ uses
   TOML.Tests.Mapper.RTL.Guid in 'TOML.Tests.Mapper.RTL.Guid.pas',
   TOML.Tests.Mapper.RTL.Bytes in 'TOML.Tests.Mapper.RTL.Bytes.pas',
   TOML.Tests.Mapper.RTL.TomlValue in 'TOML.Tests.Mapper.RTL.TomlValue.pas',
-  TOML.Tests.Mapper.InterfaceMember in 'TOML.Tests.Mapper.InterfaceMember.pas';
+  TOML.Tests.Mapper.InterfaceMember in 'TOML.Tests.Mapper.InterfaceMember.pas',
+  TOML.Tests.Mapper.NullableRoundTrip in 'TOML.Tests.Mapper.NullableRoundTrip.pas';
 
 var
   Runner: ITestRunner;

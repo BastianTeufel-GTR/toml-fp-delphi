@@ -129,6 +129,9 @@ function ClassContainerKind(AType: TRttiType): TTomlContainerKind;
 /// <summary>Return True when the member carries a [TomlInline] attribute.</summary>
 function IsTomlInlineRequested(const AMember: TTomlMemberDescriptor): Boolean;
 
+/// <summary>True when ATypeInfo is a Nullable&lt;T&gt; generic record.</summary>
+function IsNullableType(ATypeInfo: PTypeInfo): Boolean;
+
 { ---- Serializer resolution ---- }
 
 /// <summary>Distance in inheritance steps from AChild down to AAncestor.
@@ -582,6 +585,21 @@ end;
 function IsTomlInlineRequested(const AMember: TTomlMemberDescriptor): Boolean;
 begin
   Result := TTomlAttr.Find<TomlInlineAttribute>(AMember.Attributes) <> nil;
+end;
+
+function IsNullableType(ATypeInfo: PTypeInfo): Boolean;
+var
+  Ctx:   TRttiContext;
+  RType: TRttiType;
+begin
+  if (ATypeInfo = nil) or (ATypeInfo^.Kind <> tkRecord) then Exit(False);
+  Ctx := TRttiContext.Create;
+  try
+    RType := Ctx.GetType(ATypeInfo);
+    Result := (RType <> nil) and RType.Name.StartsWith('Nullable<');
+  finally
+    Ctx.Free;
+  end;
 end;
 
 { ---- Serializer resolution ---- }

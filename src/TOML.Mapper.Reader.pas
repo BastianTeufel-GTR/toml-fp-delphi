@@ -69,6 +69,10 @@ type
     function ReadSetValue(AToml: TTOMLValue; ATarget: TRttiType;
                           const AMember: TTomlMemberDescriptor;
                           const APath: string): TValue;
+    function ReadNullableValue(AToml: TTOMLValue; ATarget: TRttiType;
+                               const AMember: TTomlMemberDescriptor;
+                               AConfig: ITomlMapperConfig;
+                               const APath: string): TValue;
     function ReadRecordValue(AToml: TTOMLValue; ATarget: TRttiType;
                              AConfig: ITomlMapperConfig;
                              const APath: string): TValue;
@@ -623,7 +627,12 @@ begin
       Result := ReadSetValue(AToml, ATarget, AMember, APath);
 
     tkRecord:
-      Result := ReadRecordValue(AToml, ATarget, AConfig, APath);
+      begin
+        if IsNullableType(ATarget.Handle) then
+          Result := ReadNullableValue(AToml, ATarget, AMember, AConfig, APath)
+        else
+          Result := ReadRecordValue(AToml, ATarget, AConfig, APath);
+      end;
 
     tkClass:
       begin
@@ -665,6 +674,36 @@ begin
     FAutoCreated[I].Free;
   FAutoCreated.Free;
   FAutoCreated := nil;
+end;
+
+function TTomlReader.ReadNullableValue(AToml: TTOMLValue; ATarget: TRttiType;
+  const AMember: TTomlMemberDescriptor; AConfig: ITomlMapperConfig;
+  const APath: string): TValue;
+var
+  HasField: TRttiField;
+  ValField: TRttiField;
+  Inner:    TValue;
+  RecVal:   TValue;
+  Buf:      Pointer;
+begin
+  TValue.Make(nil, ATarget.Handle, RecVal);
+  Buf      := RecVal.GetReferenceToRawData;
+  HasField := ATarget.GetField('FHasValue');
+  ValField := ATarget.GetField('FValue');
+  if (HasField = nil) or (ValField = nil) then
+    raise ETomlMapperException.Create(
+      'Nullable<T> introspection failed for ' + AMember.RawName, APath);
+
+  if AToml = nil then
+  begin
+    Result := RecVal;
+    Exit;
+  end;
+
+  Inner := ReadMemberValue(AToml, ValField.FieldType, AMember, AConfig, APath);
+  ValField.SetValue(Buf, Inner);
+  HasField.SetValue(Buf, TValue.From<Boolean>(True));
+  Result := RecVal;
 end;
 
 function TTomlReader.ReadRecordValue(AToml: TTOMLValue; ATarget: TRttiType;

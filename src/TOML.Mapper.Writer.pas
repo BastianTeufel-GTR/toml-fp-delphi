@@ -188,25 +188,6 @@ begin
     Result := Result or (Int64(P[I]) shl (I * 8));
 end;
 
-{ ---------------------------------------------------------------------------
-  Unit-level helper: nullable-type detection
-  --------------------------------------------------------------------------- }
-
-function IsNullableType(ATypeInfo: PTypeInfo): Boolean;
-var
-  Ctx:   TRttiContext;
-  RType: TRttiType;
-begin
-  if (ATypeInfo = nil) or (ATypeInfo^.Kind <> tkRecord) then Exit(False);
-  Ctx := TRttiContext.Create;
-  try
-    RType := Ctx.GetType(ATypeInfo);
-    Result := (RType <> nil) and RType.Name.StartsWith('Nullable<');
-  finally
-    Ctx.Free;
-  end;
-end;
-
 { TTomlWriterContext }
 
 type
