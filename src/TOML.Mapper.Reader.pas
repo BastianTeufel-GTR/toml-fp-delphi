@@ -25,9 +25,6 @@ uses
 type
   TTomlReader = class
   strict private
-    FAutoCreated: TList<TObject>;
-    FErrors: ITomlMapperErrors;
-    FCache: TTomlRttiCache;
     /// <summary>Singleton serializer instances keyed by serializer class.
     /// Shared across all TTomlReader instances; created/freed by class lifecycle.</summary>
     class var FSerializerInstances: TDictionary<TTomlCustomSerializerClass, TTomlCustomSerializer>;
@@ -39,12 +36,25 @@ type
     /// <summary>Return (or create) a singleton instance of AClass.</summary>
     class function GetSerializerInstance(
       AClass: TTomlCustomSerializerClass): TTomlCustomSerializer;
+    procedure DiscardAutoCreated;
+    function MemberIsRequired(const AMember: TTomlMemberDescriptor): Boolean;
+  protected
+    /// <summary>Rollback list of auto-created objects. Promoted to protected so
+    /// TTomlContainerReader can register and remove entries during nested
+    /// container deserialisation.</summary>
+    FAutoCreated: TList<TObject>;
+    /// <summary>Error collector populated in temCollect mode. Promoted to
+    /// protected for the container helper class.</summary>
+    FErrors: ITomlMapperErrors;
+    /// <summary>RTTI cache for the current PopulateObject call.</summary>
+    FCache: TTomlRttiCache;
     /// <summary>Return (or create) a singleton factory instance of AClass.</summary>
     class function GetFactoryInstance(AClass: TTomlFactoryClass): TTomlFactory;
     function CreateAutoInstance(AClass: TClass): TObject;
-    procedure DiscardAutoCreated;
     function OptionsFromConfig(AConfig: ITomlMapperConfig): TTomlEnumerationOptions;
-    function MemberIsRequired(const AMember: TTomlMemberDescriptor): Boolean;
+    function ListOwnsObjects(AList: TObject): Boolean;
+    function DictOwnsValues(ADict: TObject): Boolean;
+  strict private
     function MemberType(const AMember: TTomlMemberDescriptor): TRttiType;
     procedure SetMemberValue(const AMember: TTomlMemberDescriptor;
                              AInstance: TObject; const AValue: TValue);
@@ -82,7 +92,6 @@ type
                             const AMember: TTomlMemberDescriptor;
                             AConfig: ITomlMapperConfig; AInstance: TObject;
                             const APath: string): TValue;
-    function ListOwnsObjects(AList: TObject): Boolean;
     function ReadClassArrayValue(AToml: TTOMLValue; ATarget: TRttiType;
                                  const AMember: TTomlMemberDescriptor;
                                  AConfig: ITomlMapperConfig;
@@ -96,16 +105,15 @@ type
                                  AInstance: TObject;
                                  const APath: string): TValue;
     function ReadVariantValue(AToml: TTOMLValue; const APath: string): TValue;
-    function DictOwnsValues(ADict: TObject): Boolean;
     function ReadDictionaryValue(AToml: TTOMLValue; ATarget: TRttiType;
                                  const AMember: TTomlMemberDescriptor;
                                  AConfig: ITomlMapperConfig;
                                  AInstance: TObject;
                                  const APath: string): TValue;
-  private
+  protected
     /// <summary>Dispatch a TOML value to the appropriate Pascal TValue.
-    /// Declared private (not strict private) so TTomlReaderContext in the same
-    /// unit can call it.</summary>
+    /// Promoted to protected so TTomlContainerReader (in
+    /// TOML.Mapper.Reader.Containers) can dispatch element reads.</summary>
     function ReadMemberValue(AToml: TTOMLValue;
                              ATarget: TRttiType;
                              const AMember: TTomlMemberDescriptor;
@@ -122,6 +130,9 @@ type
   end;
 
 implementation
+
+uses
+  TOML.Mapper.Reader.Containers;
 
 { TTomlReaderContext }
 
@@ -722,98 +733,17 @@ end;
 
 function TTomlReader.ReadRecordValue(AToml: TTOMLValue; ATarget: TRttiType;
   AConfig: ITomlMapperConfig; const APath: string): TValue;
-var
-  ChildTable: TTOMLTable;
-  Field:      TRttiField;
-  Sub:        TTOMLValue;
-  Raw:        string;
-  Key:        string;
-  Opts:       TTomlEnumerationOptions;
-  Buf:        Pointer;
-  RecVal:     TValue;
-  FldVal:     TValue;
-  Desc:       TTomlMemberDescriptor;
 begin
-  if not (AToml is TTOMLTable) then
-    raise ETomlMapperException.Create(
-      'Expected TOML table for record at ' + APath, APath);
-  ChildTable := TTOMLTable(AToml);
-  TValue.Make(nil, ATarget.Handle, RecVal);
-  Buf  := RecVal.GetReferenceToRawData;
-  Opts := OptionsFromConfig(AConfig);
-
-  for Field in ATarget.GetFields do
-  begin
-    Raw := StripFieldPrefix(Field.Name, Opts.IgnoreFieldPrefix);
-    Key := ComputeKey(Raw, Field.GetAttributes, Opts);
-    if not ChildTable.TryGetValue(Key, Sub) then Continue;
-
-    Desc := Default(TTomlMemberDescriptor);
-    Desc.RawName    := Raw;
-    Desc.Key        := Key;
-    Desc.RttiField  := Field;
-    Desc.RttiProp   := nil;
-    Desc.Attributes := Field.GetAttributes;
-
-    FldVal := ReadMemberValue(Sub, Field.FieldType, Desc, AConfig,
-                              APath + '.' + Key);
-    Field.SetValue(Buf, FldVal);
-  end;
-  Result := RecVal;
+  Result := TTomlContainerReader.ReadRecordValue(Self, AToml, ATarget, AConfig, APath);
 end;
 
 function TTomlReader.ReadClassValue(AToml: TTOMLValue; ATarget: TRttiType;
   const AMember: TTomlMemberDescriptor;
   AConfig: ITomlMapperConfig; AInstance: TObject;
   const APath: string): TValue;
-var
-  ChildTable:  TTOMLTable;
-  Existing:    TValue;
-  ChildObj:    TObject;
-  InstClass:   TClass;
-  FactoryAttr: TomlFactoryAttribute;
-  Factory:     TTomlFactory;
 begin
-  if not (AToml is TTOMLTable) then
-    raise ETomlMapperException.Create(
-      'Expected TOML table at ' + APath +
-      ', got ' + AToml.ClassName, APath);
-  ChildTable := TTOMLTable(AToml);
-
-  if AMember.RttiField <> nil then
-    Existing := AMember.RttiField.GetValue(AInstance)
-  else
-    Existing := AMember.RttiProp.GetValue(AInstance);
-
-  ChildObj := Existing.AsObject;
-  if ChildObj = nil then
-  begin
-    FactoryAttr := TTomlAttr.Find<TomlFactoryAttribute>(AMember.Attributes);
-    if (FactoryAttr <> nil) and (FactoryAttr.FactoryClass <> nil) and
-       FactoryAttr.FactoryClass.InheritsFrom(TTomlFactory) then
-    begin
-      Factory  := GetFactoryInstance(TTomlFactoryClass(FactoryAttr.FactoryClass));
-      ChildObj := Factory.Build(ATarget, AToml);
-      if ChildObj = nil then
-        raise ETomlMapperException.Create(
-          'Factory ' + FactoryAttr.FactoryClass.ClassName +
-          ' returned nil for "' + AMember.RawName + '"', APath);
-      if FAutoCreated <> nil then
-        FAutoCreated.Add(ChildObj);
-    end
-    else
-    begin
-      if not AConfig.GetAutoCreate then
-        raise ETomlMapperException.Create(
-          'Nested class member "' + AMember.RawName +
-          '" is nil and AutoCreate is False', APath);
-      InstClass := TRttiInstanceType(ATarget).MetaclassType;
-      ChildObj  := CreateAutoInstance(InstClass);
-    end;
-  end;
-
-  PopulateObject(ChildObj, ChildTable, AConfig, FCache);
-  Result := TValue.From<TObject>(ChildObj);
+  Result := TTomlContainerReader.ReadClassValue(Self, AToml, ATarget,
+                                                AMember, AConfig, AInstance, APath);
 end;
 
 function TTomlReader.ListOwnsObjects(AList: TObject): Boolean;
@@ -833,166 +763,24 @@ end;
 function TTomlReader.ReadClassArrayValue(AToml: TTOMLValue; ATarget: TRttiType;
   const AMember: TTomlMemberDescriptor; AConfig: ITomlMapperConfig;
   const APath: string): TValue;
-var
-  Src:            TTOMLArray;
-  ElemRT:         TRttiType;
-  ElemClass:      TClass;
-  Elems:          array of TValue;
-  I:              Integer;
-  Obj:            TObject;
-  ItemTab:        TTOMLValue;
-  ItemFactoryAttr: TomlItemFactoryAttribute;
-  Factory:        TTomlFactory;
 begin
-  if not (AToml is TTOMLArray) then
-    raise ETomlMapperException.Create('Expected array at ' + APath, APath);
-  Src       := TTOMLArray(AToml);
-  ElemRT    := TRttiDynamicArrayType(ATarget).ElementType;
-  ElemClass := TRttiInstanceType(ElemRT).MetaclassType;
-
-  ItemFactoryAttr := TTomlAttr.Find<TomlItemFactoryAttribute>(AMember.Attributes);
-  if (ItemFactoryAttr <> nil) and (ItemFactoryAttr.FactoryClass <> nil) and
-     ItemFactoryAttr.FactoryClass.InheritsFrom(TTomlFactory) then
-    Factory := GetFactoryInstance(TTomlFactoryClass(ItemFactoryAttr.FactoryClass))
-  else
-    Factory := nil;
-
-  SetLength(Elems, Src.Count);
-  for I := 0 to Src.Count - 1 do
-  begin
-    ItemTab := Src.Items[I];
-    if not (ItemTab is TTOMLTable) then
-      raise ETomlMapperException.Create(
-        'Expected table in class array at ' +
-        APath + '[' + IntToStr(I) + ']',
-        APath + '[' + IntToStr(I) + ']');
-    if Factory <> nil then
-    begin
-      Obj := Factory.Build(ElemRT, TTOMLTable(ItemTab));
-      if Obj = nil then
-        raise ETomlMapperException.Create(
-          'ItemFactory returned nil for ' + AMember.RawName +
-          '[' + IntToStr(I) + ']', APath);
-      if FAutoCreated <> nil then
-        FAutoCreated.Add(Obj);
-    end
-    else
-      Obj := CreateAutoInstance(ElemClass);
-    PopulateObject(Obj, TTOMLTable(ItemTab), AConfig, FCache);
-    Elems[I] := TValue.From<TObject>(Obj);
-  end;
-  Result := TValue.FromArray(ATarget.Handle, Elems);
-  if AMember.RawName = '' then ;
+  Result := TTomlContainerReader.ReadClassArrayValue(Self, AToml, ATarget,
+                                                     AMember, AConfig, APath);
 end;
 
 function TTomlReader.ReadRecordArrayValue(AToml: TTOMLValue; ATarget: TRttiType;
   AConfig: ITomlMapperConfig; const APath: string): TValue;
-var
-  Src:    TTOMLArray;
-  ElemRT: TRttiType;
-  Elems:  array of TValue;
-  I:      Integer;
 begin
-  if not (AToml is TTOMLArray) then
-    raise ETomlMapperException.Create('Expected array at ' + APath, APath);
-  Src    := TTOMLArray(AToml);
-  ElemRT := TRttiDynamicArrayType(ATarget).ElementType;
-  SetLength(Elems, Src.Count);
-  for I := 0 to Src.Count - 1 do
-    Elems[I] := ReadRecordValue(Src.Items[I], ElemRT, AConfig,
-                                APath + '[' + IntToStr(I) + ']');
-  Result := TValue.FromArray(ATarget.Handle, Elems);
+  Result := TTomlContainerReader.ReadRecordArrayValue(Self, AToml, ATarget,
+                                                      AConfig, APath);
 end;
 
 function TTomlReader.ReadObjectListValue(AToml: TTOMLValue; ATarget: TRttiType;
   const AMember: TTomlMemberDescriptor; AConfig: ITomlMapperConfig;
   AInstance: TObject; const APath: string): TValue;
-var
-  Src:             TTOMLArray;
-  Ctx:             TRttiContext;
-  RType:           TRttiType;
-  ListObj:         TObject;
-  ClearM:          TRttiMethod;
-  AddM:            TRttiMethod;
-  ItemRT:          TRttiType;
-  ItemKind:        TClass;
-  I:               Integer;
-  Obj:             TObject;
-  ItemTab:         TTOMLValue;
-  ExistingV:       TValue;
-  Idx:             Integer;
-  ItemFactoryAttr: TomlItemFactoryAttribute;
-  Factory:         TTomlFactory;
 begin
-  if not (AToml is TTOMLArray) then
-    raise ETomlMapperException.Create('Expected array at ' + APath, APath);
-  Src := TTOMLArray(AToml);
-
-  if AMember.RttiField <> nil then
-    ExistingV := AMember.RttiField.GetValue(AInstance)
-  else
-    ExistingV := AMember.RttiProp.GetValue(AInstance);
-  ListObj := ExistingV.AsObject;
-  if ListObj = nil then
-    raise ETomlMapperException.Create(
-      'List "' + AMember.RawName +
-      '" must be pre-constructed (auto-create unsupported for TObjectList/TList)',
-      APath);
-
-  ItemFactoryAttr := TTomlAttr.Find<TomlItemFactoryAttribute>(AMember.Attributes);
-  if (ItemFactoryAttr <> nil) and (ItemFactoryAttr.FactoryClass <> nil) and
-     ItemFactoryAttr.FactoryClass.InheritsFrom(TTomlFactory) then
-    Factory := GetFactoryInstance(TTomlFactoryClass(ItemFactoryAttr.FactoryClass))
-  else
-    Factory := nil;
-
-  Ctx := TRttiContext.Create;
-  try
-    RType  := Ctx.GetType(ListObj.ClassInfo);
-    ClearM := RType.GetMethod('Clear');
-    AddM   := RType.GetMethod('Add');
-    if (ClearM = nil) or (AddM = nil) then
-      raise ETomlMapperException.Create(
-        'List type ' + RType.Name + ' lacks Clear/Add', APath);
-    ClearM.Invoke(ListObj, []);
-
-    ItemRT   := AddM.GetParameters[0].ParamType;
-    ItemKind := TRttiInstanceType(ItemRT).MetaclassType;
-
-    for I := 0 to Src.Count - 1 do
-    begin
-      ItemTab := Src.Items[I];
-      if not (ItemTab is TTOMLTable) then
-        raise ETomlMapperException.Create(
-          'Expected table at ' + APath + '[' + IntToStr(I) + ']',
-          APath + '[' + IntToStr(I) + ']');
-      if Factory <> nil then
-      begin
-        Obj := Factory.Build(ItemRT, ItemTab);
-        if Obj = nil then
-          raise ETomlMapperException.Create(
-            'ItemFactory returned nil for ' + AMember.RawName +
-            '[' + IntToStr(I) + ']', APath);
-        if FAutoCreated <> nil then
-          FAutoCreated.Add(Obj);
-      end
-      else
-        Obj := CreateAutoInstance(ItemKind);
-      PopulateObject(Obj, TTOMLTable(ItemTab), AConfig, FCache);
-      AddM.Invoke(ListObj, [Obj]);
-      // If the list owns its items, remove from rollback tracker to avoid
-      // double-free if a subsequent member/item raises.
-      if ListOwnsObjects(ListObj) and (FAutoCreated <> nil) then
-      begin
-        Idx := FAutoCreated.IndexOf(Obj);
-        if Idx >= 0 then
-          FAutoCreated.Delete(Idx);
-      end;
-    end;
-  finally
-    Ctx.Free;
-  end;
-  Result := TValue.From<TObject>(ListObj);
+  Result := TTomlContainerReader.ReadObjectListValue(Self, AToml, ATarget,
+                                                     AMember, AConfig, AInstance, APath);
 end;
 
 function TTomlReader.ReadVariantValue(AToml: TTOMLValue;
@@ -1042,68 +830,9 @@ end;
 function TTomlReader.ReadDictionaryValue(AToml: TTOMLValue; ATarget: TRttiType;
   const AMember: TTomlMemberDescriptor; AConfig: ITomlMapperConfig;
   AInstance: TObject; const APath: string): TValue;
-var
-  Src:       TTOMLTable;
-  Ctx:       TRttiContext;
-  RType:     TRttiType;
-  ClearM:    TRttiMethod;
-  AddM:      TRttiMethod;
-  ValueRT:   TRttiType;
-  DictObj:   TObject;
-  ExistingV: TValue;
-  KV:        TPair<string, TTOMLValue>;
-  ValTValue: TValue;
-  Desc:      TTomlMemberDescriptor;
-  Idx:       Integer;
 begin
-  if not (AToml is TTOMLTable) then
-    raise ETomlMapperException.Create(
-      'Expected TOML table for dictionary at ' + APath, APath);
-  Src := TTOMLTable(AToml);
-
-  if AMember.RttiField <> nil then
-    ExistingV := AMember.RttiField.GetValue(AInstance)
-  else
-    ExistingV := AMember.RttiProp.GetValue(AInstance);
-  DictObj := ExistingV.AsObject;
-  if DictObj = nil then
-    raise ETomlMapperException.Create(
-      'Dictionary "' + AMember.RawName +
-      '" must be pre-constructed', APath);
-
-  Ctx := TRttiContext.Create;
-  try
-    RType  := Ctx.GetType(DictObj.ClassInfo);
-    ClearM := RType.GetMethod('Clear');
-    AddM   := RType.GetMethod('Add');
-    if (ClearM = nil) or (AddM = nil) then
-      raise ETomlMapperException.Create(
-        'Dictionary lacks Clear/Add', APath);
-    ValueRT := AddM.GetParameters[1].ParamType;
-    ClearM.Invoke(DictObj, []);
-
-    for KV in Src.Items do
-    begin
-      Desc         := AMember;
-      Desc.RawName := KV.Key;
-      Desc.Key     := KV.Key;
-      ValTValue := ReadMemberValue(KV.Value, ValueRT, Desc, AConfig,
-                                   APath + '.' + KV.Key);
-      AddM.Invoke(DictObj, [KV.Key, ValTValue]);
-      { Mirror list approach: if the dict owns values, remove from rollback
-        tracker after a successful Add to avoid double-free on doOwnsValues. }
-      if DictOwnsValues(DictObj) and ValTValue.IsObject and
-         (FAutoCreated <> nil) then
-      begin
-        Idx := FAutoCreated.IndexOf(ValTValue.AsObject);
-        if Idx >= 0 then
-          FAutoCreated.Delete(Idx);
-      end;
-    end;
-  finally
-    Ctx.Free;
-  end;
-  Result := TValue.From<TObject>(DictObj);
+  Result := TTomlContainerReader.ReadDictionaryValue(Self, AToml, ATarget,
+                                                     AMember, AConfig, AInstance, APath);
 end;
 
 procedure TTomlReader.PopulateObject(AObject: TObject; ATable: TTOMLTable;

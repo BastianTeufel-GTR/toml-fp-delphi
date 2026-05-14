@@ -23,6 +23,7 @@ uses
   TOML.Mapper.Config in '..\..\src\TOML.Mapper.Config.pas',
   TOML.Mapper.Writer in '..\..\src\TOML.Mapper.Writer.pas',
   TOML.Mapper.Reader in '..\..\src\TOML.Mapper.Reader.pas',
+  TOML.Mapper.Reader.Containers in '..\..\src\TOML.Mapper.Reader.Containers.pas',
   TOML.Mapper.Nullables in '..\..\src\TOML.Mapper.Nullables.pas',
   TOML.Mapper.Serializers.RTL in '..\..\src\TOML.Mapper.Serializers.RTL.pas',
   TOML.Mapper in '..\..\src\TOML.Mapper.pas',

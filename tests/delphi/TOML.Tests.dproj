@@ -74,6 +74,7 @@
         <DCCReference Include="..\..\src\TOML.Mapper.Config.pas"/>
         <DCCReference Include="..\..\src\TOML.Mapper.Writer.pas"/>
         <DCCReference Include="..\..\src\TOML.Mapper.Reader.pas"/>
+        <DCCReference Include="..\..\src\TOML.Mapper.Reader.Containers.pas"/>
         <DCCReference Include="..\..\src\TOML.Mapper.Nullables.pas"/>
         <DCCReference Include="..\..\src\TOML.Mapper.Serializers.RTL.pas"/>
         <DCCReference Include="..\..\src\TOML.Mapper.pas"/>
