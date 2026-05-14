@@ -12,6 +12,7 @@ interface
 
 uses
   System.SysUtils, System.Classes, System.Rtti, System.TypInfo,
+  System.NetEncoding,
   TOML.Types, TOML.Mapper.Types;
 
 type
@@ -32,6 +33,18 @@ type
 
   /// <summary>Maps TGUID to/from a basic TOML string (lowercase, no braces).</summary>
   TTomlGuidSerializer = class(TTomlCustomSerializer)
+  public
+    class function GetTargetInfo: PTypeInfo; override;
+    function  Serialize(const AValue: TValue;
+                        AContext: ITomlSerializerContext): TTOMLValue;
+                        override;
+    function  Deserialize(AToml: TTOMLValue; const AData: TValue;
+                          AContext: ITomlDeserializerContext): TValue;
+                          override;
+  end;
+
+  /// <summary>Maps TBytes to/from a base64 TOML string.</summary>
+  TTomlBytesSerializer = class(TTomlCustomSerializer)
   public
     class function GetTargetInfo: PTypeInfo; override;
     function  Serialize(const AValue: TValue;
@@ -149,6 +162,39 @@ begin
     S := '{' + S + '}';
   G := StringToGUID(S);
   Result := TValue.From<TGUID>(G);
+end;
+
+{ TTomlBytesSerializer }
+
+class function TTomlBytesSerializer.GetTargetInfo: PTypeInfo;
+begin
+  Result := TypeInfo(TBytes);
+end;
+
+function TTomlBytesSerializer.Serialize(const AValue: TValue;
+  AContext: ITomlSerializerContext): TTOMLValue;
+var
+  Bytes: TBytes;
+  S:     string;
+begin
+  Bytes := AValue.AsType<TBytes>;
+  S := TNetEncoding.Base64.EncodeBytesToString(Bytes);
+  S := S.Replace(sLineBreak, '', [rfReplaceAll]);
+  S := S.Replace(#13, '', [rfReplaceAll]).Replace(#10, '', [rfReplaceAll]);
+  Result := TTOMLString.Create(S, tssBasic);
+end;
+
+function TTomlBytesSerializer.Deserialize(AToml: TTOMLValue;
+  const AData: TValue; AContext: ITomlDeserializerContext): TValue;
+var
+  S:     string;
+  Bytes: TBytes;
+begin
+  if not (AToml is TTOMLString) then
+    raise ETomlMapperException.Create('TBytes serializer: expected string', '');
+  S := TTOMLString(AToml).Value;
+  Bytes := TNetEncoding.Base64.DecodeStringToBytes(S);
+  Result := TValue.From<TBytes>(Bytes);
 end;
 
 end.
