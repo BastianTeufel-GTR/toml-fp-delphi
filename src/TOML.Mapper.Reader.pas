@@ -29,11 +29,16 @@ type
     /// <summary>Singleton serializer instances keyed by serializer class.
     /// Shared across all TTomlReader instances; created/freed by class lifecycle.</summary>
     class var FSerializerInstances: TDictionary<TTomlCustomSerializerClass, TTomlCustomSerializer>;
+    /// <summary>Singleton factory instances keyed by factory class.
+    /// Shared across all TTomlReader instances; created/freed by class lifecycle.</summary>
+    class var FFactoryInstances: TDictionary<TTomlFactoryClass, TTomlFactory>;
     class constructor ClassCreate;
     class destructor  ClassDestroy;
     /// <summary>Return (or create) a singleton instance of AClass.</summary>
     class function GetSerializerInstance(
       AClass: TTomlCustomSerializerClass): TTomlCustomSerializer;
+    /// <summary>Return (or create) a singleton factory instance of AClass.</summary>
+    class function GetFactoryInstance(AClass: TTomlFactoryClass): TTomlFactory;
     function CreateAutoInstance(AClass: TClass): TObject;
     procedure DiscardAutoCreated;
     function OptionsFromConfig(AConfig: ITomlMapperConfig): TTomlEnumerationOptions;
@@ -160,15 +165,21 @@ class constructor TTomlReader.ClassCreate;
 begin
   FSerializerInstances :=
     TDictionary<TTomlCustomSerializerClass, TTomlCustomSerializer>.Create;
+  FFactoryInstances :=
+    TDictionary<TTomlFactoryClass, TTomlFactory>.Create;
 end;
 
 class destructor TTomlReader.ClassDestroy;
 var
-  Pair: TPair<TTomlCustomSerializerClass, TTomlCustomSerializer>;
+  SerPair: TPair<TTomlCustomSerializerClass, TTomlCustomSerializer>;
+  FacPair: TPair<TTomlFactoryClass, TTomlFactory>;
 begin
-  for Pair in FSerializerInstances do
-    Pair.Value.Free;
+  for SerPair in FSerializerInstances do
+    SerPair.Value.Free;
   FSerializerInstances.Free;
+  for FacPair in FFactoryInstances do
+    FacPair.Value.Free;
+  FFactoryInstances.Free;
 end;
 
 class function TTomlReader.GetSerializerInstance(
@@ -178,6 +189,16 @@ begin
   begin
     Result := AClass.Create;
     FSerializerInstances.Add(AClass, Result);
+  end;
+end;
+
+class function TTomlReader.GetFactoryInstance(
+  AClass: TTomlFactoryClass): TTomlFactory;
+begin
+  if not FFactoryInstances.TryGetValue(AClass, Result) then
+  begin
+    Result := AClass.Create;
+    FFactoryInstances.Add(AClass, Result);
   end;
 end;
 
@@ -693,10 +714,12 @@ function TTomlReader.ReadClassValue(AToml: TTOMLValue; ATarget: TRttiType;
   AConfig: ITomlMapperConfig; AInstance: TObject;
   const APath: string): TValue;
 var
-  ChildTable: TTOMLTable;
-  Existing:   TValue;
-  ChildObj:   TObject;
-  InstClass:  TClass;
+  ChildTable:  TTOMLTable;
+  Existing:    TValue;
+  ChildObj:    TObject;
+  InstClass:   TClass;
+  FactoryAttr: TomlFactoryAttribute;
+  Factory:     TTomlFactory;
 begin
   if not (AToml is TTOMLTable) then
     raise ETomlMapperException.Create(
@@ -712,12 +735,28 @@ begin
   ChildObj := Existing.AsObject;
   if ChildObj = nil then
   begin
-    if not AConfig.GetAutoCreate then
-      raise ETomlMapperException.Create(
-        'Nested class member "' + AMember.RawName +
-        '" is nil and AutoCreate is False', APath);
-    InstClass := TRttiInstanceType(ATarget).MetaclassType;
-    ChildObj := CreateAutoInstance(InstClass);
+    FactoryAttr := TTomlAttr.Find<TomlFactoryAttribute>(AMember.Attributes);
+    if (FactoryAttr <> nil) and (FactoryAttr.FactoryClass <> nil) and
+       FactoryAttr.FactoryClass.InheritsFrom(TTomlFactory) then
+    begin
+      Factory  := GetFactoryInstance(TTomlFactoryClass(FactoryAttr.FactoryClass));
+      ChildObj := Factory.Build(ATarget, AToml);
+      if ChildObj = nil then
+        raise ETomlMapperException.Create(
+          'Factory ' + FactoryAttr.FactoryClass.ClassName +
+          ' returned nil for "' + AMember.RawName + '"', APath);
+      if FAutoCreated <> nil then
+        FAutoCreated.Add(ChildObj);
+    end
+    else
+    begin
+      if not AConfig.GetAutoCreate then
+        raise ETomlMapperException.Create(
+          'Nested class member "' + AMember.RawName +
+          '" is nil and AutoCreate is False', APath);
+      InstClass := TRttiInstanceType(ATarget).MetaclassType;
+      ChildObj  := CreateAutoInstance(InstClass);
+    end;
   end;
 
   PopulateObject(ChildObj, ChildTable, AConfig, FCache);
