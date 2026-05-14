@@ -4,7 +4,7 @@
 [![Delphi 12](https://img.shields.io/badge/Delphi-12-red.svg)](https://www.embarcadero.com/products/delphi)
 [![Free Pascal](https://img.shields.io/badge/Free%20Pascal-3.2.2-blue.svg)](https://www.freepascal.org/)
 [![TOML](https://img.shields.io/badge/TOML-1.0.0-green.svg)](https://toml.io/)
-[![Version](https://img.shields.io/badge/Version-1.3.0-blueviolet.svg)]()
+[![Version](https://img.shields.io/badge/Version-1.4.0-blueviolet.svg)]()
 
 A robust [TOML (Tom's Obvious, Minimal Language)](https://toml.io/) parser and serializer for Delphi and Free Pascal, fully compliant with the TOML v1.0.0 specification.
 
@@ -14,9 +14,6 @@ A robust [TOML (Tom's Obvious, Minimal Language)](https://toml.io/) parser and s
 > [!NOTE]
 >
 > Our extensive test suite ensures that TOML-FP adheres to the TOML v1.0.0 specification, covering all essential data types, structures, and edge cases. The Delphi DUnitX test suite covers nested key compliance, array-of-tables serialization, comment round-trip preservation, multiline string handling, and round-trip correctness.
-
-**Object mapper status:** Phase 6 complete on `feature/object-mapper-phase-1` — advanced features now wired. Adds `Nullable<T>` generic record with auto-handling, `Variant` runtime-typed member support, and the `temCollect` error mode with `TTomlMapper.GetLastErrors` collector. Structured per-member error paths verified across top-level and nested-array scenarios. See
-`docs/superpowers/specs/2026-05-13-toml-object-mapper-design.md` for the full design.
 
 ## Table of Contents
 

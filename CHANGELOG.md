@@ -8,6 +8,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Changelog
 
+### v1.4.0 - Object Mapper Public Release (2026-05-14)
+
+#### Added
+- **`TTomlMapper`** — an RTTI-driven object mapper that converts Delphi objects to TOML and back. Public class methods `ObjectToTomlString` / `ObjectToToml` / `ObjectToTomlFile` (write side) and `TomlToObject<T>` / `TomlFileToObject<T>` / `PopulateFromToml` (read side) cover the round-trip; `GetLastErrors` exposes the collector populated under `temCollect` error mode.
+- **Scalar coverage:** `Integer`, `Int64`, `Double` / `Single` / `Extended`, `string`, `Boolean`, `TDateTime` (with `[TomlDateTime]` selecting between local-datetime / offset-datetime / local-date / local-time), `TBytes` (base64), `TGUID`, `TStrings`.
+- **Container coverage:** nested classes, records, `TObjectList<T>`, `TArray<T>` of primitives, and `TDictionary<string, T>` with `OwnsValues` honoured during rollback.
+- **`Nullable<T>` generic record** in `TOML.Mapper.Nullables` — null values are omitted from the output, and round-trip preserves the null-vs-value distinction.
+- **`Variant` members** dispatched at write time on `TVarData.VType`; read time selects a TOML scalar based on the TOML kind.
+- **Custom serializers:** subclass `TTomlCustomSerializer`, then register via `Config.RegisterSerializer` or annotate a member with `[TomlSerializer(TMySer)]`. The default config auto-registers `TTomlGuidSerializer`, `TTomlBytesSerializer`, `TTomlStringListSerializer`, and `TTomlTomlValueSerializer`.
+- **Factories** for polymorphic class- and interface-typed members: subclass `TTomlFactory` and annotate with `[TomlFactory(...)]` or `[TomlItemFactory(...)]` for list elements.
+- **Error modes** `temRaise` (default) and `temCollect`. Errors carry structured paths like `database.replicas[2].port`.
+- **Casing strategies** `tmcUnchanged` / `tmcPascal` / `tmcCamel` / `tmcSnake` (default) / `tmcKebab` / `tmcScreamingSnake` / `tmcCustom`.
+- **Attributes** `[TomlKey]`, `[TomlIgnore]`, `[TomlInclude]`, `[TomlInline]`, `[TomlFormat]`, `[TomlMultiline]`, `[TomlDateTime]`, `[TomlSerializer]`, `[TomlFactory]`, `[TomlItemFactory]`.
+- **README Object Mapper section** documenting the public surface, supported types, attributes, configuration, and error handling.
+- **`examples/MapperDemo/`** — a runnable Delphi console program that round-trips a realistic app config through `TTomlMapper`.
+- **Integration test suites** `TOML.Tests.Mapper.RoundTrip`, `TOML.Tests.Mapper.RoundTrip.Nested`, and `TOML.Tests.Mapper.RoundTrip.FailureModes` covering scalars, nested objects, lists, dictionaries, `Nullable<T>`, `Variant`, and advanced shapes end-to-end.
+
+#### Changed
+- **`TOML.Mapper.Reader.pas` split.** Container readers (class / record / list / array / dictionary) moved to a new `TOML.Mapper.Reader.Containers.pas` unit so neither file exceeds the 1200-line soft cap. No behavioural change.
+
+#### Notes
+- 373 DUnitX tests passing on Delphi 12 (Win64), 0 failures, 0 leaks.
+- The mapper landed across Phases 1–6 on `feature/object-mapper-phase-1`; the design spec at `docs/superpowers/specs/2026-05-13-toml-object-mapper-design.md` is the authoritative reference.
+- Deferred to future versions: `[TomlCreator]` / `[TomlInject]` constructor-injection attributes, `[TomlSetter]` / `[TomlGetter]` method-based bindings, `[TomlSection]` section grouping, and JSON-schema export.
+
 ### v1.3.0 - Locale-Safe Float Serialization (2026-04-22)
 
 #### Fixed
