@@ -25,7 +25,8 @@ uses
   System.Generics.Defaults,
   System.Generics.Collections,
   TOML.Mapper.Types,
-  TOML.Mapper.Attributes;
+  TOML.Mapper.Attributes,
+  TOML.Mapper.Config;
 
 { ---- Case conversion ---- }
 
@@ -127,6 +128,31 @@ function ClassContainerKind(AType: TRttiType): TTomlContainerKind;
 
 /// <summary>Return True when the member carries a [TomlInline] attribute.</summary>
 function IsTomlInlineRequested(const AMember: TTomlMemberDescriptor): Boolean;
+
+{ ---- Serializer resolution ---- }
+
+/// <summary>Distance in inheritance steps from AChild down to AAncestor.
+///   0 = same class. -1 = AAncestor is not in AChild's hierarchy.</summary>
+function ClassDistance(AChild, AAncestor: TClass): Integer;
+
+type
+  /// <summary>Outcome of a custom-serializer lookup along the resolution order.</summary>
+  TTomlSerializerResolution = record
+    SerializerClass: TTomlCustomSerializerClass;
+    Source:          (tsrNone,
+                      tsrMemberAttribute,
+                      tsrClassAttribute,
+                      tsrRegistry);
+  end;
+
+/// <summary>Resolve a custom serializer for the given target type. Walks
+///   member-attribute -> class-attribute -> registry. Returns Source=tsrNone
+///   when nothing matches. ADirection: 'W' for write ([TomlSerialize]),
+///   'R' for read ([TomlDeserialize]).</summary>
+function ResolveCustomSerializer(ATypeInfo: PTypeInfo;
+                                 const AMemberAttrs: TArray<TCustomAttribute>;
+                                 AConfig: ITomlMapperConfig;
+                                 ADirection: Char): TTomlSerializerResolution;
 
 { ---- RTTI cache ---- }
 
@@ -556,6 +582,136 @@ end;
 function IsTomlInlineRequested(const AMember: TTomlMemberDescriptor): Boolean;
 begin
   Result := TTomlAttr.Find<TomlInlineAttribute>(AMember.Attributes) <> nil;
+end;
+
+{ ---- Serializer resolution ---- }
+
+function ClassDistance(AChild, AAncestor: TClass): Integer;
+var
+  C: TClass;
+begin
+  if AChild = AAncestor then Exit(0);
+  Result := 0;
+  C := AChild;
+  while C <> nil do
+  begin
+    if C = AAncestor then Exit(Result);
+    C := C.ClassParent;
+    Inc(Result);
+  end;
+  Result := -1;
+end;
+
+function ResolveCustomSerializer(ATypeInfo: PTypeInfo;
+  const AMemberAttrs: TArray<TCustomAttribute>;
+  AConfig: ITomlMapperConfig;
+  ADirection: Char): TTomlSerializerResolution;
+var
+  Ctx:        TRttiContext;
+  RType:      TRttiType;
+  MemSer:     TomlSerializeAttribute;
+  MemDeser:   TomlDeserializeAttribute;
+  ClsSer:     TomlSerializeAttribute;
+  ClsDeser:   TomlDeserializeAttribute;
+  Registered: TArray<TClass>;
+  SerClass:   TClass;
+  CustSer:    TTomlCustomSerializerClass;
+  BestSer:    TTomlCustomSerializerClass;
+  BestDist:   Integer;
+  Dist:       Integer;
+  TargetCls:  TClass;
+begin
+  Result.SerializerClass := nil;
+  Result.Source := tsrNone;
+
+  // Step 1: member-level attribute
+  if ADirection = 'W' then
+  begin
+    MemSer := TTomlAttr.Find<TomlSerializeAttribute>(AMemberAttrs);
+    if (MemSer <> nil) and (MemSer.SerializerClass <> nil)
+       and MemSer.SerializerClass.InheritsFrom(TTomlCustomSerializer) then
+    begin
+      Result.SerializerClass := TTomlCustomSerializerClass(MemSer.SerializerClass);
+      Result.Source := tsrMemberAttribute;
+      Exit;
+    end;
+  end
+  else
+  begin
+    MemDeser := TTomlAttr.Find<TomlDeserializeAttribute>(AMemberAttrs);
+    if (MemDeser <> nil) and (MemDeser.SerializerClass <> nil)
+       and MemDeser.SerializerClass.InheritsFrom(TTomlCustomSerializer) then
+    begin
+      Result.SerializerClass := TTomlCustomSerializerClass(MemDeser.SerializerClass);
+      Result.Source := tsrMemberAttribute;
+      Exit;
+    end;
+  end;
+
+  // Step 2: class-level attribute on the declared type
+  Ctx := TRttiContext.Create;
+  try
+    RType := Ctx.GetType(ATypeInfo);
+    if RType <> nil then
+    begin
+      if ADirection = 'W' then
+      begin
+        ClsSer := TTomlAttr.Find<TomlSerializeAttribute>(RType);
+        if (ClsSer <> nil) and (ClsSer.SerializerClass <> nil)
+           and ClsSer.SerializerClass.InheritsFrom(TTomlCustomSerializer) then
+        begin
+          Result.SerializerClass := TTomlCustomSerializerClass(ClsSer.SerializerClass);
+          Result.Source := tsrClassAttribute;
+          Exit;
+        end;
+      end
+      else
+      begin
+        ClsDeser := TTomlAttr.Find<TomlDeserializeAttribute>(RType);
+        if (ClsDeser <> nil) and (ClsDeser.SerializerClass <> nil)
+           and ClsDeser.SerializerClass.InheritsFrom(TTomlCustomSerializer) then
+        begin
+          Result.SerializerClass := TTomlCustomSerializerClass(ClsDeser.SerializerClass);
+          Result.Source := tsrClassAttribute;
+          Exit;
+        end;
+      end;
+    end;
+  finally
+    Ctx.Free;
+  end;
+
+  // Step 3: registry by CanHandle, picking nearest class-distance for class types
+  if AConfig = nil then Exit;
+  Registered := AConfig.GetSerializers;
+  BestSer  := nil;
+  BestDist := MaxInt;
+  for SerClass in Registered do
+  begin
+    if (SerClass = nil) or not SerClass.InheritsFrom(TTomlCustomSerializer) then Continue;
+    CustSer := TTomlCustomSerializerClass(SerClass);
+    if not CustSer.CanHandle(ATypeInfo) then Continue;
+
+    Dist := 0;
+    if ATypeInfo^.Kind = tkClass then
+    begin
+      TargetCls := GetTypeData(ATypeInfo)^.ClassType;
+      if CustSer.GetTargetInfo <> nil then
+        Dist := ClassDistance(TargetCls, GetTypeData(CustSer.GetTargetInfo)^.ClassType);
+      if Dist < 0 then Dist := MaxInt - 1;
+    end;
+
+    if Dist < BestDist then
+    begin
+      BestSer  := CustSer;
+      BestDist := Dist;
+    end;
+  end;
+  if BestSer <> nil then
+  begin
+    Result.SerializerClass := BestSer;
+    Result.Source := tsrRegistry;
+  end;
 end;
 
 end.

@@ -113,6 +113,10 @@ type
     function RegisterSerializer(AClass: TClass): ITomlMapperConfig;
     /// <summary>Registers a custom factory class. Phase 5 activates the registry entry.</summary>
     function RegisterFactory(AClass: TClass): ITomlMapperConfig;
+    /// <summary>Returns the list of registered serializer class references.</summary>
+    function GetSerializers: TArray<TClass>;
+    /// <summary>Returns the list of registered factory class references.</summary>
+    function GetFactories: TArray<TClass>;
 
     { getters used by RTTI cache and later phases }
     /// <summary>Returns the current member-set policy.</summary>
@@ -213,6 +217,8 @@ type
     function SetRaiseExceptions(AValue: Boolean): ITomlMapperConfig;
     function RegisterSerializer(AClass: TClass): ITomlMapperConfig;
     function RegisterFactory(AClass: TClass): ITomlMapperConfig;
+    function GetSerializers: TArray<TClass>;
+    function GetFactories: TArray<TClass>;
 
     { ITomlMapperConfig getters }
     function GetMembersSet: TTomlMembersSet;
@@ -409,6 +415,16 @@ function TTomlMapperConfig.RegisterFactory(AClass: TClass): ITomlMapperConfig;
 begin
   FFactories := FFactories + [AClass];
   Result := Self;
+end;
+
+function TTomlMapperConfig.GetSerializers: TArray<TClass>;
+begin
+  Result := FSerializers;
+end;
+
+function TTomlMapperConfig.GetFactories: TArray<TClass>;
+begin
+  Result := FFactories;
 end;
 
 { Getters }
