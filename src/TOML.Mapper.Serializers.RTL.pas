@@ -55,6 +55,21 @@ type
                           override;
   end;
 
+  /// <summary>Pass-through serializer for fields typed as TTOMLValue.
+  ///   Clones leaf scalars (TTOMLString, TTOMLInteger, TTOMLFloat,
+  ///   TTOMLBoolean, TTOMLDateTime). Tables and arrays raise in v1.</summary>
+  TTomlTomlValueSerializer = class(TTomlCustomSerializer)
+  public
+    class function GetTargetInfo: PTypeInfo; override;
+    class function CanHandle(AType: PTypeInfo): Boolean; override;
+    function  Serialize(const AValue: TValue;
+                        AContext: ITomlSerializerContext): TTOMLValue;
+                        override;
+    function  Deserialize(AToml: TTOMLValue; const AData: TValue;
+                          AContext: ITomlDeserializerContext): TValue;
+                          override;
+  end;
+
 implementation
 
 class function TTomlStringListSerializer.GetTargetInfo: PTypeInfo;
@@ -195,6 +210,79 @@ begin
   S := TTOMLString(AToml).Value;
   Bytes := TNetEncoding.Base64.DecodeStringToBytes(S);
   Result := TValue.From<TBytes>(Bytes);
+end;
+
+{ TTomlTomlValueSerializer }
+
+class function TTomlTomlValueSerializer.GetTargetInfo: PTypeInfo;
+begin
+  Result := TypeInfo(TTOMLValue);
+end;
+
+class function TTomlTomlValueSerializer.CanHandle(AType: PTypeInfo): Boolean;
+var
+  Cls: TClass;
+begin
+  if (AType = nil) or (AType^.Kind <> tkClass) then Exit(False);
+  Cls := GetTypeData(AType)^.ClassType;
+  Result := Cls.InheritsFrom(TTOMLValue);
+end;
+
+function TTomlTomlValueSerializer.Serialize(const AValue: TValue;
+  AContext: ITomlSerializerContext): TTOMLValue;
+var
+  Src: TTOMLValue;
+begin
+  Src := TTOMLValue(AValue.AsObject);
+  if Src = nil then
+    Exit(TTOMLString.Create('', tssBasic));
+  if Src is TTOMLString then
+    Result := TTOMLString.Create(TTOMLString(Src).Value, TTOMLString(Src).Style)
+  else if Src is TTOMLInteger then
+    Result := TTOMLInteger.Create(TTOMLInteger(Src).Value)
+  else if Src is TTOMLFloat then
+    Result := TTOMLFloat.Create(TTOMLFloat(Src).Value)
+  else if Src is TTOMLBoolean then
+    Result := TTOMLBoolean.Create(TTOMLBoolean(Src).Value)
+  else if Src is TTOMLDateTime then
+    Result := TTOMLDateTime.Create(TTOMLDateTime(Src).Value)
+  else
+    raise ETomlMapperException.Create(
+      'TTOMLValue pass-through serializer only supports leaf scalars in v1; got '
+      + Src.ClassName, '');
+end;
+
+function TTomlTomlValueSerializer.Deserialize(AToml: TTOMLValue;
+  const AData: TValue; AContext: ITomlDeserializerContext): TValue;
+var
+  Clone: TTOMLValue;
+  Old:   TObject;
+begin
+  if not AData.IsEmpty and (AData.Kind = tkClass) then
+  begin
+    Old := AData.AsObject;
+    if Old <> nil then Old.Free;
+  end;
+
+  if AToml = nil then
+    Exit(TValue.From<TTOMLValue>(nil));
+
+  if AToml is TTOMLString then
+    Clone := TTOMLString.Create(TTOMLString(AToml).Value, TTOMLString(AToml).Style)
+  else if AToml is TTOMLInteger then
+    Clone := TTOMLInteger.Create(TTOMLInteger(AToml).Value)
+  else if AToml is TTOMLFloat then
+    Clone := TTOMLFloat.Create(TTOMLFloat(AToml).Value)
+  else if AToml is TTOMLBoolean then
+    Clone := TTOMLBoolean.Create(TTOMLBoolean(AToml).Value)
+  else if AToml is TTOMLDateTime then
+    Clone := TTOMLDateTime.Create(TTOMLDateTime(AToml).Value)
+  else
+    raise ETomlMapperException.Create(
+      'TTOMLValue pass-through deserializer only supports leaf scalars in v1; got '
+      + AToml.ClassName, '');
+
+  Result := TValue.From<TTOMLValue>(Clone);
 end;
 
 end.

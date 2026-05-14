@@ -74,7 +74,8 @@ uses
   TOML.Tests.Mapper.SerializerRead in 'TOML.Tests.Mapper.SerializerRead.pas',
   TOML.Tests.Mapper.RTL.StringList in 'TOML.Tests.Mapper.RTL.StringList.pas',
   TOML.Tests.Mapper.RTL.Guid in 'TOML.Tests.Mapper.RTL.Guid.pas',
-  TOML.Tests.Mapper.RTL.Bytes in 'TOML.Tests.Mapper.RTL.Bytes.pas';
+  TOML.Tests.Mapper.RTL.Bytes in 'TOML.Tests.Mapper.RTL.Bytes.pas',
+  TOML.Tests.Mapper.RTL.TomlValue in 'TOML.Tests.Mapper.RTL.TomlValue.pas';
 
 var
   Runner: ITestRunner;
