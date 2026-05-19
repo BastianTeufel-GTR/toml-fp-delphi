@@ -78,7 +78,7 @@ TOML-FP provides a complete solution for working with TOML configuration files i
 - **Object Mapper:** RTTI-driven mapping between Delphi objects and TOML — supports scalars, nested objects, lists/arrays, dictionaries, `Nullable<T>`, `Variant`, and pluggable custom serializers/factories. See [Object Mapper](#object-mapper).
 - **Implicit Table Merging:** Dotted keys with shared prefixes automatically merge into the correct table hierarchy
 - **Documentation:** Comprehensive examples and API documentation
-- **Test Suite:** DUnitX test suite for Delphi 12 (35 tests) plus fpcunit suite for Free Pascal
+- **Test Suite:** DUnitX test suite for Delphi 12 (373 tests, including the object mapper) plus fpcunit suite for Free Pascal
 
 ## To Do / In Progress
 
@@ -213,6 +213,9 @@ end.
 ## Object Mapper
 
 The `TTomlMapper` class converts Delphi objects to TOML and back using RTTI. No glue code per type — declare your classes, then call one function.
+
+> [!IMPORTANT]
+> The object mapper is **Delphi-only**. It relies on Delphi's extended RTTI, generic constraints, and `Variant`/`Nullable<T>` semantics that are not portable to Free Pascal. The core parser and serializer (`TOML`, `TOML.Types`, `TOML.Parser`, `TOML.Serializer`) remain compatible with both compilers — only the units under `TOML.Mapper.*` require Delphi 12.
 
 ### Quick start
 
@@ -732,7 +735,7 @@ Serializes a `TTOMLValue` and saves it to the specified file. Returns `True` on 
 
 ## Testing
 
-The library includes a comprehensive test suite (59 fpcunit items + 35 DUnitX items). 
+The library includes a comprehensive test suite (59 fpcunit items + 373 DUnitX items, the latter covering both the core parser/serializer and the object mapper). 
 
 To run the tests:
 
