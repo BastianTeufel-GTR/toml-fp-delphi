@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Changelog
 
+### v1.4.1 - UTF-8 file output (2026-11-13)
+
+#### Fixed
+- **`SerializeTOMLToFile` writes UTF-8 without BOM.** It previously wrote the ANSI code page. `ParseTOMLFromFile` decodes strictly as UTF-8, so a file with non-ASCII text, for example a German umlaut in a path, failed to load again with `EEncodingError`. `TTomlMapper.ObjectToTomlFile` uses the same function and is fixed as well.
+
+#### Added
+- **`TOML.Tests.FileEncoding`** covers the file round-trip with non-ASCII strings and checks the written bytes for valid UTF-8 without BOM.
+
 ### v1.4.0 - Object Mapper Public Release (2026-05-14)
 
 #### Added
