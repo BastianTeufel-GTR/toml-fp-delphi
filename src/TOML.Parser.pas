@@ -1414,6 +1414,7 @@ var
   IsArrayOfTables: Boolean;
   ArrayValue: TTOMLArray;
   NewTable: TTOMLTable;
+  HeaderComment: string;
 begin
   Result := TTOMLTable.Create;
   try
@@ -1444,9 +1445,14 @@ begin
             if IsArrayOfTables then
               Expect(ttRBracket);
 
-            // Skip inline comment after table header (out of scope for preservation)
+            // Keep an inline comment after the table header; it is attached
+            // to the table once the target table is resolved below
+            HeaderComment := '';
             if FCurrentToken.TokenType = ttComment then
+            begin
+              HeaderComment := FCurrentToken.Value;
               Advance;
+            end;
 
             // Navigate to the correct table
             CurrentTable := Result;
@@ -1518,6 +1524,9 @@ begin
                   [Key, FCurrentToken.Line, FCurrentToken.Column]);
               CurrentTable := TTOMLTable(Value);
             end;
+
+            if HeaderComment <> '' then
+              CurrentTable.InlineComment := HeaderComment;
           end;
           
           ttIdentifier, ttString:

@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Changelog
 
+### v1.4.2 - Table header comments (2026-12-18)
+
+#### Fixed
+- **Inline comments after table headers are kept.** `[server] # note` and `[[item]] # note` lost the comment on parse. The comment is now stored in the table's `InlineComment` and written back after the header.
+
+#### Added
+- **Three tests in `TOML.Tests.Comments`** cover header comments on tables and arrays of tables and their round trip.
+
 ### v1.4.1 - UTF-8 file output (2026-11-13)
 
 #### Fixed
