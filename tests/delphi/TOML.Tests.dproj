@@ -137,6 +137,7 @@
         <DCCReference Include="TOML.Tests.Mapper.CollectMode.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.ErrorPaths.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.RoundTrip.FailureModes.pas"/>
+        <DCCReference Include="TOML.Tests.RoundTripFormat.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

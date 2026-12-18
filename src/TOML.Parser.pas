@@ -210,9 +210,11 @@ type
     function ParseKey: string;
     
     { Parses a key-value pair
+      @param AInline True inside an inline table: tables created for dotted
+        keys are then marked as inline tables too
       @returns The parsed key-value pair
       @raises ETOMLParserException on parse error }
-    function ParseKeyValue: TTOMLKeyValuePair;
+    function ParseKeyValue(AInline: Boolean = False): TTOMLKeyValuePair;
   public
     { Creates a new parser instance
       @param AInput The TOML input string to parse }
@@ -1326,14 +1328,15 @@ end;
 
 function TTOMLParser.ParseInlineTable: TTOMLTable;
 begin
-  Result := TTOMLTable.Create;
+  // Mark as inline so the serializer writes it back as {...}
+  Result := TTOMLTable.Create(True);
   try
     Expect(ttLBrace);
     
     if FCurrentToken.TokenType <> ttRBrace then
     begin
       repeat
-        with ParseKeyValue do
+        with ParseKeyValue(True) do
           Result.Add(Key, Value);
       until not Match(ttComma);
     end;
@@ -1363,7 +1366,7 @@ begin
        FCurrentToken.Line, FCurrentToken.Column]);
 end;
 
-function TTOMLParser.ParseKeyValue: TTOMLKeyValuePair;
+function TTOMLParser.ParseKeyValue(AInline: Boolean): TTOMLKeyValuePair;
 var
   KeyParts: TStringList;
   Value: TTOMLValue;
@@ -1388,7 +1391,7 @@ begin
       // Result key = "a", Result value = outermost wrapper
       for i := KeyParts.Count - 1 downto 1 do
       begin
-        WrapperTable := TTOMLTable.Create;
+        WrapperTable := TTOMLTable.Create(AInline);
         WrapperTable.Add(KeyParts[i], Value);
         Value := WrapperTable;
       end;
@@ -1461,7 +1464,9 @@ begin
               Key := TablePath[i];
               if not CurrentTable.TryGetValue(Key, Value) then
               begin
+                // Parent created only by a dotted header: no own [header]
                 Value := TTOMLTable.Create;
+                TTOMLTable(Value).IsImplicit := True;
                 CurrentTable.Add(Key, Value);
               end;
               // Handle intermediate keys that are arrays (from [[array]] definitions)
@@ -1523,6 +1528,8 @@ begin
                 raise ETOMLParserException.CreateFmt('Key %s is not a table at line %d, column %d',
                   [Key, FCurrentToken.Line, FCurrentToken.Column]);
               CurrentTable := TTOMLTable(Value);
+              // An explicit [header] defines a table created implicitly before
+              CurrentTable.IsImplicit := False;
             end;
 
             if HeaderComment <> '' then

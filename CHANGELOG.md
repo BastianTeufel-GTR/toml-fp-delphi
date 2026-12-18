@@ -8,6 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Changelog
 
+### v1.4.3 - Inline tables and floats (2026-12-18)
+
+#### Fixed
+- **Inline tables stay inline.** The parser created `{...}` values as normal tables. `SerializeTOML` then wrote `a = {x = 1}` as an `[a]` section and `b = [{x = 1}]` as `[[b]]` items. Parsed inline tables now have `ValueType = tvtInlineTable` and are written back inline. Code that tests `ValueType = tvtTable` on parsed `{...}` values must also accept `tvtInlineTable`, or test `is TTOMLTable` instead.
+- **Whole floats keep their fraction.** `0.0` was written as `0` and `-100.0` as `-100`, so they read back as integers. The serializer now appends `.0` to floats without fraction or exponent. It also writes `inf`, `-inf` and `nan` in TOML spelling instead of `INF` and `NAN`. Negative zero keeps its sign and is written as `-0.0`.
+- **Dotted keys inside inline tables are written as nested inline tables.** `{a.b = 1}` now becomes `{a = {b = 1}}`. The output was invalid TOML before.
+- **Implicit parent tables get no header.** `[files.settings]` produced an extra empty `[files]` header on output. Tables the parser creates only as parents of a dotted header are marked with the new `TTOMLTable.IsImplicit` property. The serializer writes no header for them unless they hold keys or comments of their own.
+- **Mixed arrays that start with a table are written.** An array such as `[{x = 1}, 2]` built through the API was dropped from the output. It is now written as a value array with inline tables.
+
+#### Added
+- **`TOML.Tests.RoundTripFormat`** covers the round trip of inline tables, floats, inf and nan, and implicit parent tables.
+
 ### v1.4.2 - Table header comments (2026-12-18)
 
 #### Fixed
