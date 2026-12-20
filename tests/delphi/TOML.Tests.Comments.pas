@@ -76,6 +76,18 @@ type
     /// <summary>A table with plain key-value pairs and no comments serializes without any '#'.</summary>
     [Test]
     procedure Serialize_NoComments_OutputUnchanged;
+
+    /// <summary>Inline comment after a [table] header is stored on the table.</summary>
+    [Test]
+    procedure Parse_TableHeaderComment_StoredOnTable;
+
+    /// <summary>Inline comment after a [[array]] header is stored on the array item.</summary>
+    [Test]
+    procedure Parse_ArrayTableHeaderComment_StoredOnItem;
+
+    /// <summary>Header comments survive parse and serialize.</summary>
+    [Test]
+    procedure RoundTrip_TableHeaderComments_Preserved;
   end;
 
 implementation
@@ -413,6 +425,80 @@ begin
 
     Assert.AreEqual(0, Pos('#', output),
       'Output should contain no "#" when no comments are added');
+  finally
+    doc.Free;
+  end;
+end;
+
+procedure TTOMLCommentTests.Parse_TableHeaderComment_StoredOnTable;
+var
+  doc: TTOMLTable;
+  value: TTOMLValue;
+begin
+  doc := ParseTOML('[server] # main server' + #10 + 'port = 80' + #10);
+  try
+    Assert.IsTrue(doc.TryGetValue('server', value), '"server" should exist');
+    Assert.AreEqual('main server', value.InlineComment,
+      'Header comment should be stored on the table');
+  finally
+    doc.Free;
+  end;
+end;
+
+procedure TTOMLCommentTests.Parse_ArrayTableHeaderComment_StoredOnItem;
+var
+  doc: TTOMLTable;
+  value: TTOMLValue;
+begin
+  doc := ParseTOML('[[item]] # first' + #10 + 'a = 1' + #10 +
+                   '[[item]]' + #10 + 'a = 2' + #10);
+  try
+    Assert.IsTrue(doc.TryGetValue('item', value), '"item" should exist');
+    Assert.AreEqual('first', value.AsArray.GetItem(0).InlineComment,
+      'Header comment should be stored on the first array item');
+    Assert.AreEqual('', value.AsArray.GetItem(1).InlineComment,
+      'Second array item has no header comment');
+  finally
+    doc.Free;
+  end;
+end;
+
+procedure TTOMLCommentTests.RoundTrip_TableHeaderComments_Preserved;
+var
+  doc: TTOMLTable;
+  doc2: TTOMLTable;
+  output: string;
+  value: TTOMLValue;
+  subValue: TTOMLValue;
+begin
+  doc := ParseTOML('[server] # main server' + #10 + 'port = 80' + #10 +
+                   '[[item]] # first' + #10 + 'a = 1' + #10 +
+                   '[a.b] # c' + #10 + 'x = 1' + #10);
+  try
+    output := SerializeTOML(doc);
+    Assert.Contains(output, '[server] # main server');
+    Assert.Contains(output, '[[item]] # first');
+    Assert.Contains(output, '[a.b] # c');
+
+    doc2 := ParseTOML(output);
+    try
+      Assert.IsTrue(doc2.TryGetValue('server', value), '"server" should exist after round trip');
+      Assert.AreEqual('main server', value.InlineComment,
+        'Table header comment should survive the round trip');
+
+      Assert.IsTrue(doc2.TryGetValue('item', value), '"item" should exist after round trip');
+      Assert.AreEqual('first', value.AsArray.GetItem(0).InlineComment,
+        'Array table header comment should survive the round trip');
+
+      Assert.IsTrue(doc2.TryGetValue('a', value), '"a" should exist after round trip');
+      Assert.AreEqual('', value.InlineComment,
+        'Implicit parent table "a" has no header comment');
+      Assert.IsTrue(value.AsTable.TryGetValue('b', subValue), '"a.b" should exist after round trip');
+      Assert.AreEqual('c', subValue.InlineComment,
+        'Dotted header comment should be stored on "a.b"');
+    finally
+      doc2.Free;
+    end;
   finally
     doc.Free;
   end;

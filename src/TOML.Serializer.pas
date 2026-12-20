@@ -99,6 +99,11 @@ type
       @param AValue The value whose InlineComment property is checked }
     procedure WriteInlineComment(const AValue: TTOMLValue);
 
+    { Returns ' # comment' for a header table, or '' if it has none
+      @param ATable The table whose header line is written
+      @returns The comment suffix to append to the header line }
+    function HeaderCommentSuffix(const ATable: TTOMLTable): string;
+
     { Checks if a key needs to be quoted
       @param AKey The key to check
       @returns True if key needs quoting, False otherwise }
@@ -401,6 +406,14 @@ begin
   end;
 end;
 
+function TTOMLSerializer.HeaderCommentSuffix(const ATable: TTOMLTable): string;
+begin
+  if ATable.InlineComment <> '' then
+    Result := ' # ' + ATable.InlineComment
+  else
+    Result := '';
+end;
+
 procedure TTOMLSerializer.WriteArray(const AArray: TTOMLArray);
 var
   i: Integer;
@@ -561,7 +574,8 @@ begin
           begin
             if j > 0 then
               WriteLine;
-            WriteLine('[[' + BuildPath(Entry.Key) + ']]');
+            WriteLine('[[' + BuildPath(Entry.Key) + ']]' +
+              HeaderCommentSuffix(ArrayValue.GetItem(j).AsTable));
             FCurrentPath.Add(Entry.Key);
             WriteTable(ArrayValue.GetItem(j).AsTable);
             FCurrentPath.Delete(FCurrentPath.Count - 1);
@@ -574,7 +588,7 @@ begin
       begin
         SubTable := Entry.Value.AsTable;
         WriteLine;
-        WriteLine('[' + BuildPath(Entry.Key) + ']');
+        WriteLine('[' + BuildPath(Entry.Key) + ']' + HeaderCommentSuffix(SubTable));
         if SubTable.Body.Count > 0 then
         begin
           FCurrentPath.Add(Entry.Key);
