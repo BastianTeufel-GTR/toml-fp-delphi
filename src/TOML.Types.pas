@@ -259,6 +259,7 @@ type
   private
     FBody: TTOMLTableEntryList;
     FIndex: TTOMLTableDict;
+    FIsImplicit: Boolean;
     procedure RemoveFromBody(const AKey: string);
   protected
     function GetAsTable: TTOMLTable; override;
@@ -290,6 +291,11 @@ type
     property Items: TTOMLTableDict read FIndex;
     { Body exposes the ordered entry list (key-value pairs and comments) }
     property Body: TTOMLTableEntryList read FBody;
+    { True if the parser created this table only as the parent of a dotted
+      table header such as [a.b] or [[a.b]], without an own [a] header.
+      The serializer writes no header for an implicit table that holds no
+      own key/value pairs. Tables created through the API are not implicit. }
+    property IsImplicit: Boolean read FIsImplicit write FIsImplicit;
   end;
 
 implementation

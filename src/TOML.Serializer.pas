@@ -95,6 +95,28 @@ type
       Formats datetime according to RFC 3339 }
     procedure WriteDateTime(const ADateTime: TDateTime);
 
+    { Writes a TOML float value that always reads back as a float
+      @param AValue The float to write
+      Appends '.0' to whole numbers and writes inf, -inf and nan in TOML spelling }
+    procedure WriteFloat(const AValue: Double);
+
+    { Checks if a float is negative zero
+      @param AValue The float to check
+      @returns True if AValue is zero with the sign bit set }
+    function IsNegativeZero(const AValue: Double): Boolean;
+
+    { Checks if a value is written as its own section instead of key = value
+      @param AValue The value to check
+      @returns True for a standard table, or a non-empty array whose items
+        are all standard tables (array of tables) }
+    function IsSectionValue(const AValue: TTOMLValue): Boolean;
+
+    { Checks if a table has entries that are written below its own header
+      @param ATable The table to check
+      @returns True if the table holds comments or values that are not
+        written as sections }
+    function HasOwnContent(const ATable: TTOMLTable): Boolean;
+
     { Writes an inline comment for a value if one is present
       @param AValue The value whose InlineComment property is checked }
     procedure WriteInlineComment(const AValue: TTOMLValue);
@@ -146,7 +168,7 @@ function SerializeTOMLToFile(const AValue: TTOMLValue; const AFileName: string):
 implementation
 
 uses
-  TOML.Parser;
+  Math, TOML.Parser;
 
 { High-level function implementations }
 
@@ -397,6 +419,75 @@ begin
   FStringBuilder.Append(FormatDateTime('yyyy-mm-dd"T"hh:nn:ss.zzz"Z"', ADateTime, TOMLFormatSettings));
 end;
 
+function TTOMLSerializer.IsNegativeZero(const AValue: Double): Boolean;
+var
+  Bits: UInt64;
+begin
+  Result := False;
+  if AValue = 0 then
+  begin
+    Move(AValue, Bits, SizeOf(Bits));
+    Result := (Bits shr 63) = 1;
+  end;
+end;
+
+procedure TTOMLSerializer.WriteFloat(const AValue: Double);
+var
+  S: string;
+begin
+  if IsNan(AValue) then
+    S := 'nan'
+  else if IsInfinite(AValue) then
+  begin
+    if AValue > 0 then
+      S := 'inf'
+    else
+      S := '-inf';
+  end
+  else if IsNegativeZero(AValue) then
+    // FloatToStr drops the sign of negative zero
+    S := '-0.0'
+  else
+  begin
+    S := FloatToStr(AValue, TOMLFormatSettings);
+    // A float without fraction or exponent would read back as an integer
+    if (Pos('.', S) = 0) and (Pos('e', S) = 0) and (Pos('E', S) = 0) then
+      S := S + '.0';
+  end;
+  FStringBuilder.Append(S);
+end;
+
+function TTOMLSerializer.IsSectionValue(const AValue: TTOMLValue): Boolean;
+var
+  i: Integer;
+  ArrayValue: TTOMLArray;
+begin
+  if AValue.ValueType = tvtTable then
+    Exit(True);
+  if AValue.ValueType <> tvtArray then
+    Exit(False);
+  ArrayValue := AValue.AsArray;
+  Result := ArrayValue.Count > 0;
+  for i := 0 to ArrayValue.Count - 1 do
+    if ArrayValue.GetItem(i).ValueType <> tvtTable then
+      Exit(False);
+end;
+
+function TTOMLSerializer.HasOwnContent(const ATable: TTOMLTable): Boolean;
+var
+  i: Integer;
+  Value: TTOMLValue;
+begin
+  for i := 0 to ATable.Body.Count - 1 do
+  begin
+    Value := ATable.Body[i].Value;
+    // Comments and plain values are written below the table's own header
+    if not IsSectionValue(Value) then
+      Exit(True);
+  end;
+  Result := False;
+end;
+
 procedure TTOMLSerializer.WriteInlineComment(const AValue: TTOMLValue);
 begin
   if AValue.InlineComment <> '' then
@@ -418,21 +509,9 @@ procedure TTOMLSerializer.WriteArray(const AArray: TTOMLArray);
 var
   i: Integer;
   Item: TTOMLValue;
-  AllTables: Boolean;
 begin
-  // Check if this is an array of tables (all elements are tables)
-  AllTables := (AArray.Count > 0);
-  for i := 0 to AArray.Count - 1 do
-  begin
-    if AArray.GetItem(i).ValueType <> tvtTable then
-    begin
-      AllTables := False;
-      Break;
-    end;
-  end;
-  
   // Arrays of tables are handled specially during top-level serialization
-  if not AllTables then
+  if not IsSectionValue(AArray) then
   begin
     FStringBuilder.Append('[');
     
@@ -444,7 +523,11 @@ begin
           FStringBuilder.Append(', ');
         
         Item := AArray.GetItem(i);
-        WriteValue(Item);
+        // Tables in a value array (e.g. mixed with scalars) are written inline
+        if Item is TTOMLTable then
+          WriteTable(TTOMLTable(Item), True)
+        else
+          WriteValue(Item);
       end;
     end;
     
@@ -462,7 +545,7 @@ begin
       FStringBuilder.Append(IntToStr(AValue.AsInteger));
       
     tvtFloat:
-      FStringBuilder.Append(FloatToStr(AValue.AsFloat, TOMLFormatSettings));
+      WriteFloat(AValue.AsFloat);
       
     tvtBoolean:
       if AValue.AsBoolean then
@@ -494,7 +577,6 @@ var
   SubTable: TTOMLTable;
   i, j: Integer;
   ArrayValue: TTOMLArray;
-  AllTables: Boolean;
 begin
   if AInline then
   begin
@@ -514,7 +596,11 @@ begin
 
       WriteKey(Entry.Key);
       FStringBuilder.Append(' = ');
-      WriteValue(Entry.Value);
+      // Nested tables (e.g. from dotted keys {a.b = 1}) must stay inline too
+      if Entry.Value is TTOMLTable then
+        WriteTable(TTOMLTable(Entry.Value), True)
+      else
+        WriteValue(Entry.Value);
     end;
 
     FStringBuilder.Append('}');
@@ -533,10 +619,7 @@ begin
         Continue;
       end;
 
-      if Entry.Value.ValueType = tvtTable then
-        Continue;
-      if (Entry.Value.ValueType = tvtArray) and (Entry.Value.AsArray.Count > 0) and
-         (Entry.Value.AsArray.GetItem(0).ValueType = tvtTable) then
+      if IsSectionValue(Entry.Value) then
         Continue;
 
       WriteKey(Entry.Key);
@@ -551,44 +634,33 @@ begin
     begin
       Entry := ATable.Body[i];
 
-      if Entry.Value is TTOMLComment then
+      if (Entry.Value is TTOMLComment) or not IsSectionValue(Entry.Value) then
         Continue;
 
-      if (Entry.Value.ValueType = tvtArray) and (Entry.Value.AsArray.Count > 0) then
+      if Entry.Value.ValueType = tvtArray then
       begin
         ArrayValue := Entry.Value.AsArray;
-
-        AllTables := True;
         for j := 0 to ArrayValue.Count - 1 do
         begin
-          if ArrayValue.GetItem(j).ValueType <> tvtTable then
-          begin
-            AllTables := False;
-            Break;
-          end;
+          if j > 0 then
+            WriteLine;
+          WriteLine('[[' + BuildPath(Entry.Key) + ']]' +
+            HeaderCommentSuffix(ArrayValue.GetItem(j).AsTable));
+          FCurrentPath.Add(Entry.Key);
+          WriteTable(ArrayValue.GetItem(j).AsTable);
+          FCurrentPath.Delete(FCurrentPath.Count - 1);
         end;
-
-        if AllTables then
-        begin
-          for j := 0 to ArrayValue.Count - 1 do
-          begin
-            if j > 0 then
-              WriteLine;
-            WriteLine('[[' + BuildPath(Entry.Key) + ']]' +
-              HeaderCommentSuffix(ArrayValue.GetItem(j).AsTable));
-            FCurrentPath.Add(Entry.Key);
-            WriteTable(ArrayValue.GetItem(j).AsTable);
-            FCurrentPath.Delete(FCurrentPath.Count - 1);
-          end;
-          Continue;
-        end;
-      end;
-
-      if Entry.Value.ValueType = tvtTable then
+      end
+      else
       begin
         SubTable := Entry.Value.AsTable;
-        WriteLine;
-        WriteLine('[' + BuildPath(Entry.Key) + ']' + HeaderCommentSuffix(SubTable));
+        // An implicit parent without own content needs no header: its
+        // sub-tables carry the full dotted path in their own headers
+        if not (SubTable.IsImplicit and not HasOwnContent(SubTable)) then
+        begin
+          WriteLine;
+          WriteLine('[' + BuildPath(Entry.Key) + ']' + HeaderCommentSuffix(SubTable));
+        end;
         if SubTable.Body.Count > 0 then
         begin
           FCurrentPath.Add(Entry.Key);

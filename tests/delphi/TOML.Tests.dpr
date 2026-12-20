@@ -88,7 +88,8 @@ uses
   TOML.Tests.Mapper.Variant in 'TOML.Tests.Mapper.Variant.pas',
   TOML.Tests.Mapper.CollectMode in 'TOML.Tests.Mapper.CollectMode.pas',
   TOML.Tests.Mapper.ErrorPaths in 'TOML.Tests.Mapper.ErrorPaths.pas',
-  TOML.Tests.Mapper.RoundTrip.FailureModes in 'TOML.Tests.Mapper.RoundTrip.FailureModes.pas';
+  TOML.Tests.Mapper.RoundTrip.FailureModes in 'TOML.Tests.Mapper.RoundTrip.FailureModes.pas',
+  TOML.Tests.RoundTripFormat in 'TOML.Tests.RoundTripFormat.pas';
 
 var
   Runner: ITestRunner;
