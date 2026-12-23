@@ -140,6 +140,7 @@
         <DCCReference Include="TOML.Tests.Mapper.RoundTrip.FailureModes.pas"/>
         <DCCReference Include="TOML.Tests.RoundTripFormat.pas"/>
         <DCCReference Include="TOML.Tests.Encoding.pas"/>
+        <DCCReference Include="TOML.Tests.StringLexing.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

@@ -99,6 +99,21 @@ type
       @returns The scanned string token
       @raises ETOMLParserException if string is malformed }
     function ScanString: TToken;
+
+    { Scans one escape sequence. The backslash is already consumed; Peek is
+      the escape character.
+      @param AIsMultiline True inside a multi-line basic string
+      @param AValue String value to append the decoded character to
+      @raises ETOMLParserException on an invalid escape }
+    procedure ScanEscapeSequence(AIsMultiline: Boolean; var AValue: string);
+
+    { Scans the hex digits of a \u or \U escape. The u/U is already consumed.
+      @param AEscapeChar 'u' (4 digits) or 'U' (8 digits)
+      @returns The decoded character, a surrogate pair for code points
+               above U+FFFF
+      @raises ETOMLParserException on missing or invalid digits, surrogate
+              code points and values above U+10FFFF }
+    function ScanUnicodeEscape(AEscapeChar: Char): string;
     
     { Scans a number token (integer or float)
       @returns The scanned number token
@@ -398,11 +413,6 @@ var
   QuoteChar: Char;
   StartColumn: Integer;
   TempValue: string;
-  UnicodeEscapeChar: Char;
-  HexStr: string;
-  HexLen: Integer;
-  CodePoint: UInt32;
-  HexIndex: Integer;
 begin
   IsMultiline := False;
   IsLiteral := False;
@@ -448,79 +458,8 @@ begin
       
       if (not IsLiteral) and (Peek = '\') then
       begin
-        Advance; // Skip backslash
-        case Peek of
-          'n': TempValue := TempValue + #10;
-          't': TempValue := TempValue + #9;
-          'r': TempValue := TempValue + #13;
-          '\': TempValue := TempValue + '\';
-          '"': TempValue := TempValue + '"';
-          '''': TempValue := TempValue + '''';
-          'u', 'U': begin
-            // Handle Unicode escapes
-            // \uXXXX for 4 hex digits (U+0000 to U+FFFF)
-            // \UXXXXXXXX for 8 hex digits (U+00000000 to U+10FFFF)
-            UnicodeEscapeChar := Advance;  // Consume 'u' or 'U'
-
-            // Determine how many hex digits to read
-            if UnicodeEscapeChar = 'u' then
-              HexLen := 4
-            else
-              HexLen := 8;
-
-            // Read hex digits
-            HexStr := '';
-            for HexIndex := 1 to HexLen do
-            begin
-              if IsAtEnd then
-                raise ETOMLParserException.CreateFmt('Incomplete Unicode escape at line %d, column %d',
-                  [FLine, FColumn]);
-              if not (Peek in ['0'..'9', 'A'..'F', 'a'..'f']) then
-                raise ETOMLParserException.CreateFmt('Invalid hex digit in Unicode escape at line %d, column %d',
-                  [FLine, FColumn]);
-              HexStr := HexStr + Advance;
-            end;
-
-            // Convert hex to code point
-            CodePoint := StrToInt('$' + HexStr);
-
-            // Validate code point
-            if CodePoint > $10FFFF then
-              raise ETOMLParserException.CreateFmt('Unicode code point out of range at line %d, column %d',
-                [FLine, FColumn]);
-
-            // Convert code point to string
-            if CodePoint <= $FFFF then
-              // BMP character - single WideChar
-              TempValue := TempValue + Char(CodePoint)
-            else
-            begin
-              // Supplementary character - need surrogate pair
-              CodePoint := CodePoint - $10000;
-              TempValue := TempValue + Char($D800 + (CodePoint shr 10));
-              TempValue := TempValue + Char($DC00 + (CodePoint and $3FF));
-            end;
-
-            // Skip the final Advance call - we've already consumed all characters
-            Continue;
-          end;
-          #10, #13: begin
-            // Line-ending backslash: trim newline and following whitespace
-            if IsMultiline then
-            begin
-              if Peek = #13 then Advance; // Skip CR
-              if Peek = #10 then Advance; // Skip LF
-              // Skip leading whitespace on next line
-              while not IsAtEnd and ((Peek = ' ') or (Peek = #9)) do
-                Advance;
-              Continue;
-            end
-            else
-              raise ETOMLParserException.Create('Invalid escape sequence');
-          end;
-          else raise ETOMLParserException.Create('Invalid escape sequence');
-        end;
-        Advance;
+        Advance; // consume the backslash
+        ScanEscapeSequence(IsMultiline, TempValue);
       end
       else
         TempValue := TempValue + Advance;
@@ -548,6 +487,88 @@ begin
       Result.Column := StartColumn;
       raise;
     end;
+  end;
+end;
+
+procedure TTOMLLexer.ScanEscapeSequence(AIsMultiline: Boolean; var AValue: string);
+var
+  EscapeChar: Char;
+begin
+  EscapeChar := Peek;
+  case EscapeChar of
+    'b': AValue := AValue + #8;
+    't': AValue := AValue + #9;
+    'n': AValue := AValue + #10;
+    'f': AValue := AValue + #12;
+    'r': AValue := AValue + #13;
+    '"': AValue := AValue + '"';
+    '\': AValue := AValue + '\';
+    '''': AValue := AValue + ''''; // not TOML 1.0, accepted for compatibility
+    'u', 'U':
+      begin
+        Advance; // consume u/U
+        AValue := AValue + ScanUnicodeEscape(EscapeChar);
+        Exit;
+      end;
+    #10, #13:
+      begin
+        // Line-ending backslash (Task 5 extends this to trailing whitespace)
+        if not AIsMultiline then
+          raise ETOMLParserException.CreateFmt(
+            'Invalid escape sequence at line %d, column %d', [FLine, FColumn]);
+        if Peek = #13 then Advance;
+        if Peek = #10 then Advance;
+        while not IsAtEnd and ((Peek = ' ') or (Peek = #9)) do
+          Advance;
+        Exit;
+      end;
+  else
+    raise ETOMLParserException.CreateFmt(
+      'Invalid escape sequence at line %d, column %d', [FLine, FColumn]);
+  end;
+  Advance; // consume the escape character
+end;
+
+function TTOMLLexer.ScanUnicodeEscape(AEscapeChar: Char): string;
+var
+  HexLen, HexIndex: Integer;
+  HexStr: string;
+  CodePoint: UInt32;
+begin
+  if AEscapeChar = 'u' then
+    HexLen := 4
+  else
+    HexLen := 8;
+
+  HexStr := '';
+  for HexIndex := 1 to HexLen do
+  begin
+    if IsAtEnd then
+      raise ETOMLParserException.CreateFmt(
+        'Incomplete Unicode escape at line %d, column %d', [FLine, FColumn]);
+    if not CharInSet(Peek, ['0'..'9', 'A'..'F', 'a'..'f']) then
+      raise ETOMLParserException.CreateFmt(
+        'Invalid hex digit in Unicode escape at line %d, column %d', [FLine, FColumn]);
+    HexStr := HexStr + Advance;
+  end;
+
+  // StrToInt64 so that 8 hex digits above $7FFFFFFF do not wrap
+  CodePoint := UInt32(StrToInt64('$' + HexStr));
+
+  if CodePoint > $10FFFF then
+    raise ETOMLParserException.CreateFmt(
+      'Unicode code point out of range at line %d, column %d', [FLine, FColumn]);
+  if (CodePoint >= $D800) and (CodePoint <= $DFFF) then
+    raise ETOMLParserException.CreateFmt(
+      'Unicode escape U+%.4X is a surrogate and not allowed at line %d, column %d',
+      [CodePoint, FLine, FColumn]);
+
+  if CodePoint <= $FFFF then
+    Result := Char(CodePoint)
+  else
+  begin
+    Dec(CodePoint, $10000);
+    Result := Char($D800 + (CodePoint shr 10)) + Char($DC00 + (CodePoint and $3FF));
   end;
 end;
 

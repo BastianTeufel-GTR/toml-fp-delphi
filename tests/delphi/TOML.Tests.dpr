@@ -34,6 +34,7 @@ uses
   TOML.Tests.Locale in 'TOML.Tests.Locale.pas',
   TOML.Tests.FileEncoding in 'TOML.Tests.FileEncoding.pas',
   TOML.Tests.Encoding in 'TOML.Tests.Encoding.pas',
+  TOML.Tests.StringLexing in 'TOML.Tests.StringLexing.pas',
   TOML.Tests.Mapper.Exceptions in 'TOML.Tests.Mapper.Exceptions.pas',
   TOML.Tests.Mapper.Errors in 'TOML.Tests.Mapper.Errors.pas',
   TOML.Tests.Mapper.FactoryClass in 'TOML.Tests.Mapper.FactoryClass.pas',
