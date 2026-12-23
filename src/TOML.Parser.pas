@@ -107,6 +107,15 @@ type
       @raises ETOMLParserException on an invalid escape }
     procedure ScanEscapeSequence(AIsMultiline: Boolean; var AValue: string);
 
+    { Checks whether only spaces or tabs separate the current position from
+      LF or CRLF. Used right after a backslash in a multi-line basic string.
+      @returns True for a line-ending backslash }
+    function IsLineEndingBackslash: Boolean;
+
+    { Skips spaces, tabs, LF and CRLF after a line-ending backslash. Stops at
+      the first other character, including a lone CR. }
+    procedure SkipLineEndingWhitespace;
+
     { Scans the hex digits of a \u or \U escape. The u/U is already consumed.
       @param AEscapeChar 'u' (4 digits) or 'U' (8 digits)
       @returns The decoded character, a surrogate pair for code points
@@ -494,6 +503,12 @@ procedure TTOMLLexer.ScanEscapeSequence(AIsMultiline: Boolean; var AValue: strin
 var
   EscapeChar: Char;
 begin
+  if AIsMultiline and IsLineEndingBackslash then
+  begin
+    SkipLineEndingWhitespace;
+    Exit;
+  end;
+
   EscapeChar := Peek;
   case EscapeChar of
     'b': AValue := AValue + #8;
@@ -510,23 +525,39 @@ begin
         AValue := AValue + ScanUnicodeEscape(EscapeChar);
         Exit;
       end;
-    #10, #13:
-      begin
-        // Line-ending backslash (Task 5 extends this to trailing whitespace)
-        if not AIsMultiline then
-          raise ETOMLParserException.CreateFmt(
-            'Invalid escape sequence at line %d, column %d', [FLine, FColumn]);
-        if Peek = #13 then Advance;
-        if Peek = #10 then Advance;
-        while not IsAtEnd and ((Peek = ' ') or (Peek = #9)) do
-          Advance;
-        Exit;
-      end;
   else
     raise ETOMLParserException.CreateFmt(
       'Invalid escape sequence at line %d, column %d', [FLine, FColumn]);
   end;
   Advance; // consume the escape character
+end;
+
+function TTOMLLexer.IsLineEndingBackslash: Boolean;
+var
+  I: Integer;
+begin
+  I := FPosition;
+  while (I <= Length(FInput)) and ((FInput[I] = ' ') or (FInput[I] = #9)) do
+    Inc(I);
+  Result := (I <= Length(FInput)) and
+    ((FInput[I] = #10) or
+     ((FInput[I] = #13) and (I < Length(FInput)) and (FInput[I + 1] = #10)));
+end;
+
+procedure TTOMLLexer.SkipLineEndingWhitespace;
+begin
+  while not IsAtEnd do
+    case Peek of
+      ' ', #9, #10:
+        Advance;
+      #13:
+        if PeekNext = #10 then
+          Advance
+        else
+          Break;
+    else
+      Break;
+    end;
 end;
 
 function TTOMLLexer.ScanUnicodeEscape(AEscapeChar: Char): string;

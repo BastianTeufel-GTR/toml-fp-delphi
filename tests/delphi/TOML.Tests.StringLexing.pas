@@ -47,6 +47,15 @@ type
     [Test] procedure Escape_LongFormSurrogate_IsRejected;
     [Test] procedure Escape_SupplementaryCodePoint_IsDecoded;
     [Test] procedure Escape_Unknown_IsRejected;
+    [Test] procedure Escape_MaxCodePoint_IsDecoded;
+    [Test] procedure Escape_AboveMaxCodePoint_IsRejected;
+    [Test] procedure Escape_AllBitsSetCodePoint_IsRejected;
+    // Task 5: line-ending backslash
+    [Test] procedure LineEndingBackslash_TrailingSpacesBeforeLf_TrimsNewline;
+    [Test] procedure LineEndingBackslash_TrailingTabBeforeCrLf_TrimsNewline;
+    [Test] procedure LineEndingBackslash_BlankLinesFollow_TrimsAllWhitespace;
+    [Test] procedure LineEndingBackslash_WhitespaceWithoutNewline_IsRejected;
+    [Test] procedure LineEndingBackslash_InSingleLineString_IsRejected;
   end;
 
 implementation
@@ -123,6 +132,49 @@ end;
 procedure TTOMLStringLexingTests.Escape_Unknown_IsRejected;
 begin
   AssertRejected('k = "\q"');
+end;
+
+procedure TTOMLStringLexingTests.Escape_MaxCodePoint_IsDecoded;
+begin
+  Assert.AreEqual(#$DBFF#$DFFF, ParseValue('k = "\U0010FFFF"'));
+end;
+
+procedure TTOMLStringLexingTests.Escape_AboveMaxCodePoint_IsRejected;
+begin
+  AssertRejected('k = "\U00110000"');
+end;
+
+procedure TTOMLStringLexingTests.Escape_AllBitsSetCodePoint_IsRejected;
+begin
+  AssertRejected('k = "\UFFFFFFFF"');
+end;
+
+procedure TTOMLStringLexingTests.LineEndingBackslash_TrailingSpacesBeforeLf_TrimsNewline;
+begin
+  Assert.AreEqual('hello world',
+    ParseValue('k = """hello \  '#10'    world"""'));
+end;
+
+procedure TTOMLStringLexingTests.LineEndingBackslash_TrailingTabBeforeCrLf_TrimsNewline;
+begin
+  Assert.AreEqual('hello world',
+    ParseValue('k = """hello \'#9#13#10'  world"""'));
+end;
+
+procedure TTOMLStringLexingTests.LineEndingBackslash_BlankLinesFollow_TrimsAllWhitespace;
+begin
+  // TOML: trims all whitespace including newlines up to the next character
+  Assert.AreEqual('ab', ParseValue('k = """a\'#10#10'   '#10'  b"""'));
+end;
+
+procedure TTOMLStringLexingTests.LineEndingBackslash_WhitespaceWithoutNewline_IsRejected;
+begin
+  AssertRejected('k = """a\  b"""');
+end;
+
+procedure TTOMLStringLexingTests.LineEndingBackslash_InSingleLineString_IsRejected;
+begin
+  AssertRejected('k = "a\'#10'b"');
 end;
 
 initialization
