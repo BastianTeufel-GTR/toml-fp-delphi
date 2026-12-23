@@ -47,6 +47,12 @@ type
     [Test] procedure Decode_Undefined1252Bytes_MapToC1Controls;
     [Test] procedure Decode_AnsiBytesFormingValidUtf8_AreReadAsUtf8;
     [Test] procedure Decode_FourByteUtf8_DecodesSurrogatePair;
+    [Test] procedure Decode_ThreeByteUtf8_DecodesEuro;
+    [Test] procedure Decode_AboveMaxCodePoint_FallsBackTo1252;
+    [Test] procedure Decode_TruncatedThreeByteUtf8AtEnd_FallsBackTo1252;
+    [Test] procedure Decode_LoneContinuationByte_FallsBackTo1252;
+    [Test] procedure Decode_ValidUtf8ThenInvalidByte_FallsBackForWholeInput;
+    [Test] procedure Decode_Utf16LeOddTrailingByte_IgnoresIt;
   end;
 
 implementation
@@ -153,6 +159,40 @@ end;
 procedure TTOMLEncodingTests.Decode_FourByteUtf8_DecodesSurrogatePair;
 begin
   Assert.AreEqual(#$D83D#$DE00, DecodeTOMLBytes(B([$F0, $9F, $98, $80])));
+end;
+
+procedure TTOMLEncodingTests.Decode_ThreeByteUtf8_DecodesEuro;
+begin
+  Assert.AreEqual(#$20AC, DecodeTOMLBytes(B([$E2, $82, $AC])));
+end;
+
+procedure TTOMLEncodingTests.Decode_AboveMaxCodePoint_FallsBackTo1252;
+begin
+  // F4 90 80 80 would be U+110000; 90 is a C1 control and 80 the euro sign in 1252
+  Assert.AreEqual(#$00F4#$0090#$20AC#$20AC,
+    DecodeTOMLBytes(B([$F4, $90, $80, $80])));
+end;
+
+procedure TTOMLEncodingTests.Decode_TruncatedThreeByteUtf8AtEnd_FallsBackTo1252;
+begin
+  // 82 is the single low-9 quotation mark in 1252
+  Assert.AreEqual('A'#$00E2#$201A, DecodeTOMLBytes(B([$41, $E2, $82])));
+end;
+
+procedure TTOMLEncodingTests.Decode_LoneContinuationByte_FallsBackTo1252;
+begin
+  Assert.AreEqual('A'#$20AC, DecodeTOMLBytes(B([$41, $80])));
+end;
+
+procedure TTOMLEncodingTests.Decode_ValidUtf8ThenInvalidByte_FallsBackForWholeInput;
+begin
+  // The valid C3 A4 prefix is decoded as 1252 too, not as a-umlaut
+  Assert.AreEqual(#$00C3#$00A4#$00FC, DecodeTOMLBytes(B([$C3, $A4, $FC])));
+end;
+
+procedure TTOMLEncodingTests.Decode_Utf16LeOddTrailingByte_IgnoresIt;
+begin
+  Assert.AreEqual('A', DecodeTOMLBytes(B([$FF, $FE, $41, $00, $42])));
 end;
 
 initialization
