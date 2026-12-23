@@ -347,9 +347,9 @@ begin
       #12: Result := Result + '\f';   // Form feed
       #13: Result := Result + '\r';   // Carriage return
     else
-      // Control characters (U+0000 to U+001F except those handled above)
-      // should be escaped as \uXXXX per TOML spec
-      if (Ord(C) < 32) and not (C in [#8, #9, #10, #12, #13]) then
+      // Control characters (U+0000 to U+001F except those handled above, and
+      // U+007F) must be escaped as \uXXXX per TOML spec
+      if ((Ord(C) < 32) or (C = #127)) and not CharInSet(C, [#8, #9, #10, #12, #13]) then
         Result := Result + Format('\u%.4x', [Ord(C)])
       else
         Result := Result + C;

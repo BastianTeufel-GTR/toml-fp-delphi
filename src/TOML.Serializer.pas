@@ -318,8 +318,8 @@ begin
       '"': FStringBuilder.Append('\"');   // Quote
       '\': FStringBuilder.Append('\\');   // Backslash
       else
-        if C < #32 then
-          // Control characters as unicode escapes
+        if (C < #32) or (C = #127) then
+          // Control characters (and DEL) as unicode escapes
           FStringBuilder.AppendFormat('\u%.4x', [Ord(C)])
         else
           FStringBuilder.Append(C);
@@ -329,6 +329,26 @@ begin
 end;
 
 procedure TTOMLSerializer.WriteStringValue(const AValue: TTOMLString);
+
+  /// True if S cannot be written as a multi-line literal string: it contains
+  /// ''' or a control character other than tab, LF and CR as part of CRLF.
+  function NeedsBasicForMultilineLiteral(const S: string): Boolean;
+  var
+    J: Integer;
+  begin
+    Result := Pos('''''''', S) > 0;
+    J := 1;
+    while not Result and (J <= Length(S)) do
+    begin
+      case S[J] of
+        #9, #10: ;
+        #13: Result := (J = Length(S)) or (S[J + 1] <> #10);
+        #0..#8, #11, #12, #14..#31, #127: Result := True;
+      end;
+      Inc(J);
+    end;
+  end;
+
 var
   i: Integer;
   C: Char;
@@ -345,7 +365,7 @@ begin
       // Fall back to basic if value contains single quote or control chars
       HasControlChars := False;
       for i := 1 to Length(S) do
-        if Ord(S[i]) < 32 then
+        if (Ord(S[i]) < 32) or (S[i] = #127) then
         begin
           HasControlChars := True;
           Break;
@@ -380,9 +400,14 @@ begin
           #8:  FStringBuilder.Append('\b');
           #9:  FStringBuilder.Append(#9);   // Tab allowed literally in multiline
           #10: FStringBuilder.Append(#10);  // Newline allowed literally
-          #13: FStringBuilder.Append(#13);  // CR allowed literally
+          #13:
+            // CR is allowed literally only as part of CRLF
+            if (i < Length(S)) and (S[i + 1] = #10) then
+              FStringBuilder.Append(#13)
+            else
+              FStringBuilder.Append('\r');
           else
-            if C < #32 then
+            if (C < #32) or (C = #127) then
               FStringBuilder.AppendFormat('\u%.4x', [Ord(C)])
             else
               FStringBuilder.Append(C);
@@ -393,8 +418,9 @@ begin
 
     tssMultilineLiteral:
     begin
-      // Fall back to multiline basic if value contains '''
-      if Pos('''''''', S) > 0 then
+      // Fall back to multiline basic if the value contains ''' or control
+      // characters that a literal string cannot hold
+      if NeedsBasicForMultilineLiteral(S) then
       begin
         // Output as multiline basic instead
         FStringBuilder.Append('"""');

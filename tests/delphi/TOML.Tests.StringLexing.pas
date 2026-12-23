@@ -37,6 +37,8 @@ type
     function ParseValue(const ATOML: string): string;
     /// <summary>Asserts that parsing ATOML raises ETOMLParserException.</summary>
     procedure AssertRejected(const ATOML: string);
+    /// <summary>Serializes AValue with AStyle as key "k" and parses it back.</summary>
+    function RoundTrip(const AValue: string; AStyle: TTOMLStringStyle): string;
   published
     // Task 4: escapes
     [Test] procedure Escape_Backspace_IsDecoded;
@@ -82,6 +84,17 @@ type
     [Test] procedure MultilineLiteral_QuoteBeforeClosing_IsContent;
     [Test] procedure MultilineBasic_SixQuotes_IsRejected;
     [Test] procedure MultilineBasic_QuotesInside_AreContent;
+    // Task 7: serializer output is accepted by the lexer
+    [Test] procedure RoundTrip_DeleteInBasic;
+    [Test] procedure RoundTrip_DeleteInLiteral;
+    [Test] procedure RoundTrip_LoneCrInMultilineBasic;
+    [Test] procedure RoundTrip_DeleteInMultilineBasic;
+    [Test] procedure RoundTrip_CrLfInMultilineBasic;
+    [Test] procedure RoundTrip_ControlCharsInMultilineLiteral;
+    [Test] procedure RoundTrip_PlainMultilineLiteral_StaysLiteral;
+    [Test] procedure RoundTrip_MultilineBasicEndingInQuotes;
+    [Test] procedure RoundTrip_MultilineLiteralEndingInQuotes;
+    [Test] procedure RoundTrip_SingleLineMixedQuotes;
   end;
 
 implementation
@@ -108,6 +121,22 @@ begin
       ParseTOML(ATOML).Free;
     end,
     ETOMLParserException);
+end;
+
+function TTOMLStringLexingTests.RoundTrip(const AValue: string;
+  AStyle: TTOMLStringStyle): string;
+var
+  LTable: TTOMLTable;
+  LText: string;
+begin
+  LTable := TOMLTable;
+  try
+    LTable.Add('k', TTOMLString.Create(AValue, AStyle));
+    LText := SerializeTOML(LTable);
+  finally
+    LTable.Free;
+  end;
+  Result := ParseValue(LText);
 end;
 
 procedure TTOMLStringLexingTests.Escape_Backspace_IsDecoded;
@@ -332,6 +361,80 @@ end;
 procedure TTOMLStringLexingTests.MultilineBasic_QuotesInside_AreContent;
 begin
   Assert.AreEqual('a""b', ParseValue('k = """a""b"""'));
+end;
+
+procedure TTOMLStringLexingTests.RoundTrip_DeleteInBasic;
+begin
+  Assert.AreEqual('a'#$7F'b', RoundTrip('a'#$7F'b', tssBasic));
+end;
+
+procedure TTOMLStringLexingTests.RoundTrip_DeleteInLiteral;
+begin
+  Assert.AreEqual('a'#$7F'b', RoundTrip('a'#$7F'b', tssLiteral));
+end;
+
+procedure TTOMLStringLexingTests.RoundTrip_LoneCrInMultilineBasic;
+begin
+  Assert.AreEqual('a'#13'b', RoundTrip('a'#13'b', tssMultilineBasic));
+end;
+
+procedure TTOMLStringLexingTests.RoundTrip_DeleteInMultilineBasic;
+begin
+  Assert.AreEqual('a'#$7F'b', RoundTrip('a'#$7F'b', tssMultilineBasic));
+end;
+
+procedure TTOMLStringLexingTests.RoundTrip_CrLfInMultilineBasic;
+begin
+  Assert.AreEqual('a'#13#10'b', RoundTrip('a'#13#10'b', tssMultilineBasic));
+end;
+
+procedure TTOMLStringLexingTests.RoundTrip_ControlCharsInMultilineLiteral;
+begin
+  Assert.AreEqual('a'#0'b'#13'c'#$7F'd',
+    RoundTrip('a'#0'b'#13'c'#$7F'd', tssMultilineLiteral));
+end;
+
+procedure TTOMLStringLexingTests.RoundTrip_PlainMultilineLiteral_StaysLiteral;
+var
+  LTable: TTOMLTable;
+  LText: string;
+begin
+  LTable := TOMLTable;
+  try
+    LTable.Add('k', TTOMLString.Create('line1'#10'C:\path', tssMultilineLiteral));
+    LText := SerializeTOML(LTable);
+  finally
+    LTable.Free;
+  end;
+  Assert.IsTrue(Pos('''''''', LText) > 0, 'expected a ''''''-string: ' + LText);
+  Assert.AreEqual('line1'#10'C:\path', ParseValue(LText));
+end;
+
+procedure TTOMLStringLexingTests.RoundTrip_MultilineBasicEndingInQuotes;
+const
+  CValues: array[0..5] of string = ('a"', 'a""', 'a"""', 'a""""', '"""', 'x"""y');
+var
+  LValue: string;
+begin
+  for LValue in CValues do
+    Assert.AreEqual(LValue, RoundTrip(LValue, tssMultilineBasic), 'value: ' + LValue);
+end;
+
+procedure TTOMLStringLexingTests.RoundTrip_MultilineLiteralEndingInQuotes;
+const
+  // a', a'' and a''' (the last contains ''' and falls back to basic)
+  CValues: array[0..2] of string = ('a''', 'a''''', 'a''''''');
+var
+  LValue: string;
+begin
+  for LValue in CValues do
+    Assert.AreEqual(LValue, RoundTrip(LValue, tssMultilineLiteral), 'value: ' + LValue);
+end;
+
+procedure TTOMLStringLexingTests.RoundTrip_SingleLineMixedQuotes;
+begin
+  Assert.AreEqual('"''', RoundTrip('"''', tssBasic), 'basic');
+  Assert.AreEqual('"''', RoundTrip('"''', tssLiteral), 'literal');
 end;
 
 initialization
