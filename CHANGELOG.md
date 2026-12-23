@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Raw control characters (U+0000..U+001F except tab, and U+007F) in strings and a lone carriage return in multi-line strings raise `ETOMLParserException`, as TOML 1.0 requires. Escapes such as `\u0000` still work.
 - `\uD800`..`\uDFFF` escapes (surrogates) raise `ETOMLParserException`.
 - The serializer escapes DEL and lone carriage returns in basic strings and quoted keys. It writes multi-line literal strings that contain control characters as multi-line basic strings. Its output passes the stricter parser.
+- **Migration:** earlier versions wrote DEL and other control characters raw into multi-line strings. Such files now raise `ETOMLParserException`. Replace the raw character in the file with an escape such as `\u007f`.
+- The `\'` escape is still accepted for compatibility, although TOML 1.0 does not define it.
 
 ### v1.4.3 - Inline tables and floats (2026-12-18)
 
