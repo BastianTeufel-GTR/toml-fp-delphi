@@ -112,7 +112,9 @@ function TOMLComment(const AText: string): TTOMLComment;
   @note The caller is responsible for freeing the returned table and all its contents }
 function ParseTOML(const ATOML: string): TTOMLTable;
 
-{ Parses a TOML file into a table
+{ Parses a TOML file into a table.
+  Reads UTF-8 (with or without BOM), UTF-16 LE/BE (with BOM) and Windows-1252
+  files. See TOML.Encoding.
   @param AFileName The path to the TOML file to parse
   @returns A new TTOMLTable containing the parsed data
   @raises ETOMLParserException if the input is invalid TOML

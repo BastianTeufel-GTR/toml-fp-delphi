@@ -194,9 +194,8 @@ begin
     with TStringList.Create do
     try
       Text := TOML;
-      // TOML files are UTF-8 by specification and ParseTOMLFile decodes them
-      // strictly as UTF-8. Without an explicit encoding SaveToFile would write
-      // the ANSI code page and break the round-trip for non-ASCII text.
+      // TOML files are UTF-8 by specification. Without an explicit encoding
+      // SaveToFile would write the ANSI code page.
       WriteBOM := False;
       SaveToFile(AFileName, TEncoding.UTF8);
       Result := True;

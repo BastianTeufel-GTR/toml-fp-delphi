@@ -107,8 +107,13 @@ All new errors raise `ETOMLParserException` with line and column.
 
 ### 3.4 Writing
 
-`SerializeTOMLToFile` already writes UTF-8 without BOM and is not
-changed. A round-trip test covers ANSI in, UTF-8 out.
+`SerializeTOMLToFile` already writes UTF-8 without BOM. A round-trip
+test covers ANSI in, UTF-8 out.
+
+The stricter lexer required serializer changes (Task 7). Basic strings
+and quoted keys escape DEL and a lone CR. A multi-line literal string
+that contains control characters is written as a multi-line basic
+string. Quoted keys in table headers are escaped as well.
 
 ## 4. Testing
 
