@@ -235,7 +235,9 @@ type
   @raises ETOMLParserException on parse error }
 function ParseTOMLString(const ATOML: string): TTOMLTable;
 
-{ Parses a TOML file into a table
+{ Parses a TOML file into a table.
+  Reads UTF-8 (with or without BOM), UTF-16 LE/BE (with BOM) and
+  Windows-1252 files. See TOML.Encoding.
   @param AFileName The file to parse
   @returns The parsed TOML table
   @raises ETOMLParserException on parse error
@@ -249,6 +251,9 @@ function ParseTOMLFile(const AFileName: string): TTOMLTable;
 function EscapeTomlString(const AValue: string): string;
 
 implementation
+
+uses
+  TOML.Encoding;
 
 { Helper functions }
 
@@ -267,21 +272,19 @@ end;
 function ParseTOMLFile(const AFileName: string): TTOMLTable;
 var
   FileStream: TFileStream;
-  StringStream: TStringStream;
+  Bytes: TBytes;
 begin
   FileStream := TFileStream.Create(AFileName, fmOpenRead or fmShareDenyWrite);
   try
-    // TOML files are UTF-8 by specification
-    StringStream := TStringStream.Create('', TEncoding.UTF8);
-    try
-      StringStream.CopyFrom(FileStream, 0);
-      Result := ParseTOMLString(StringStream.DataString);
-    finally
-      StringStream.Free;
-    end;
+    SetLength(Bytes, FileStream.Size);
+    if Length(Bytes) > 0 then
+      FileStream.ReadBuffer(Bytes[0], Length(Bytes));
   finally
     FileStream.Free;
   end;
+  // TOML files should be UTF-8, but older tools wrote ANSI or UTF-16.
+  // DecodeTOMLBytes detects the encoding and never raises.
+  Result := ParseTOMLString(DecodeTOMLBytes(Bytes));
 end;
 
 function EscapeTomlString(const AValue: string): string;
