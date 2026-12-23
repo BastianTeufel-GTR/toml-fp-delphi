@@ -28,6 +28,8 @@ Win32/
 Win64/
 tests/delphi/Win32/
 tests/delphi/Win64/
+Linux64/
+tests/delphi/Linux64/
 
 # Debug files
 *.dbg
