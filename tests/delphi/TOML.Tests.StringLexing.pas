@@ -39,6 +39,9 @@ type
     procedure AssertRejected(const ATOML: string);
     /// <summary>Serializes AValue with AStyle as key "k" and parses it back.</summary>
     function RoundTrip(const AValue: string; AStyle: TTOMLStringStyle): string;
+    /// <summary>Serializes a sub-table [AKey] holding v = 1, parses it back
+    /// and asserts the sub-table and its value survive.</summary>
+    procedure AssertTableHeaderRoundTrips(const AKey: string);
   published
     // Task 4: escapes
     [Test] procedure Escape_Backspace_IsDecoded;
@@ -95,6 +98,13 @@ type
     [Test] procedure RoundTrip_MultilineBasicEndingInQuotes;
     [Test] procedure RoundTrip_MultilineLiteralEndingInQuotes;
     [Test] procedure RoundTrip_SingleLineMixedQuotes;
+    // Task 7 follow-up: table header keys
+    [Test] procedure TableHeader_KeyWithQuote_RoundTrips;
+    [Test] procedure TableHeader_KeyWithControlChar_RoundTrips;
+    [Test] procedure TableHeader_KeyWithDelete_RoundTrips;
+    [Test] procedure TableHeader_KeyWithBackslash_RoundTrips;
+    [Test] procedure TableHeader_ArrayOfTablesKeyWithQuote_RoundTrips;
+    [Test] procedure TableHeader_NestedUnderKeyWithDot_RoundTrips;
   end;
 
 implementation
@@ -137,6 +147,31 @@ begin
     LTable.Free;
   end;
   Result := ParseValue(LText);
+end;
+
+procedure TTOMLStringLexingTests.AssertTableHeaderRoundTrips(const AKey: string);
+var
+  LTable: TTOMLTable;
+  LSub: TTOMLTable;
+  LText: string;
+  LValue: TTOMLValue;
+begin
+  LTable := TOMLTable;
+  try
+    LSub := TOMLTable;
+    LTable.Add(AKey, LSub);
+    LSub.Add('v', TOMLInteger(1));
+    LText := SerializeTOML(LTable);
+  finally
+    LTable.Free;
+  end;
+  LTable := ParseTOML(LText);
+  try
+    Assert.IsTrue(LTable.TryGetValue(AKey, LValue), 'sub-table missing: ' + LText);
+    Assert.AreEqual(Int64(1), LValue.AsTable.Items['v'].AsInteger, LText);
+  finally
+    LTable.Free;
+  end;
 end;
 
 procedure TTOMLStringLexingTests.Escape_Backspace_IsDecoded;
@@ -435,6 +470,87 @@ procedure TTOMLStringLexingTests.RoundTrip_SingleLineMixedQuotes;
 begin
   Assert.AreEqual('"''', RoundTrip('"''', tssBasic), 'basic');
   Assert.AreEqual('"''', RoundTrip('"''', tssLiteral), 'literal');
+end;
+
+procedure TTOMLStringLexingTests.TableHeader_KeyWithQuote_RoundTrips;
+begin
+  AssertTableHeaderRoundTrips('a"b');
+end;
+
+procedure TTOMLStringLexingTests.TableHeader_KeyWithControlChar_RoundTrips;
+begin
+  AssertTableHeaderRoundTrips('a'#1'b');
+end;
+
+procedure TTOMLStringLexingTests.TableHeader_KeyWithDelete_RoundTrips;
+begin
+  AssertTableHeaderRoundTrips('a'#$7F'b');
+end;
+
+procedure TTOMLStringLexingTests.TableHeader_KeyWithBackslash_RoundTrips;
+begin
+  AssertTableHeaderRoundTrips('a\b');
+end;
+
+procedure TTOMLStringLexingTests.TableHeader_ArrayOfTablesKeyWithQuote_RoundTrips;
+var
+  LTable: TTOMLTable;
+  LItem: TTOMLTable;
+  LArray: TTOMLArray;
+  LText: string;
+  LValue: TTOMLValue;
+begin
+  LTable := TOMLTable;
+  try
+    LArray := TOMLArray;
+    LTable.Add('a"b', LArray);
+    LItem := TOMLTable;
+    LArray.Add(LItem);
+    LItem.Add('v', TOMLInteger(1));
+    LText := SerializeTOML(LTable);
+  finally
+    LTable.Free;
+  end;
+  Assert.IsTrue(Pos('[[', LText) > 0, 'expected an [[array]] header: ' + LText);
+  LTable := ParseTOML(LText);
+  try
+    Assert.IsTrue(LTable.TryGetValue('a"b', LValue), 'array missing: ' + LText);
+    Assert.AreEqual(Int64(1),
+      LValue.AsArray.GetItem(0).AsTable.Items['v'].AsInteger, LText);
+  finally
+    LTable.Free;
+  end;
+end;
+
+procedure TTOMLStringLexingTests.TableHeader_NestedUnderKeyWithDot_RoundTrips;
+var
+  LTable: TTOMLTable;
+  LOuter: TTOMLTable;
+  LInner: TTOMLTable;
+  LText: string;
+  LValue: TTOMLValue;
+begin
+  LTable := TOMLTable;
+  try
+    LOuter := TOMLTable;
+    LTable.Add('o.x"y', LOuter);
+    LOuter.Add('w', TOMLInteger(2));
+    LInner := TOMLTable;
+    LOuter.Add('i', LInner);
+    LInner.Add('v', TOMLInteger(1));
+    LText := SerializeTOML(LTable);
+  finally
+    LTable.Free;
+  end;
+  LTable := ParseTOML(LText);
+  try
+    Assert.IsTrue(LTable.TryGetValue('o.x"y', LValue), 'outer table missing: ' + LText);
+    Assert.AreEqual(Int64(2), LValue.AsTable.Items['w'].AsInteger, LText);
+    Assert.AreEqual(Int64(1),
+      LValue.AsTable.Items['i'].AsTable.Items['v'].AsInteger, LText);
+  finally
+    LTable.Free;
+  end;
 end;
 
 initialization

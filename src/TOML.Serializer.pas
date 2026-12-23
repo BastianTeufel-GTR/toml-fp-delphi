@@ -267,29 +267,32 @@ begin
 end;
 
 function TTOMLSerializer.BuildPath(const AKey: string = ''): string;
+
+  /// Returns AComponent as a bare key, or as an escaped quoted key if it
+  /// contains characters a bare key cannot hold.
+  function FormatComponent(const AComponent: string): string;
+  begin
+    if NeedsQuoting(AComponent) then
+      Result := '"' + EscapeTomlString(AComponent) + '"'
+    else
+      Result := AComponent;
+  end;
+
 var
   i: Integer;
-  Component: string;
 begin
   Result := '';
   for i := 0 to FCurrentPath.Count - 1 do
   begin
     if i > 0 then
       Result := Result + '.';
-    Component := FCurrentPath[i];
-    if NeedsQuoting(Component) then
-      Result := Result + '"' + Component + '"'
-    else
-      Result := Result + Component;
+    Result := Result + FormatComponent(FCurrentPath[i]);
   end;
   if AKey <> '' then
   begin
     if Result <> '' then
       Result := Result + '.';
-    if NeedsQuoting(AKey) then
-      Result := Result + '"' + AKey + '"'
-    else
-      Result := Result + AKey;
+    Result := Result + FormatComponent(AKey);
   end;
 end;
 
