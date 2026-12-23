@@ -646,7 +646,7 @@ begin
     tkSet:
       Result := ReadSetValue(AToml, ATarget, AMember, APath);
 
-    tkRecord:
+    tkRecord, tkMRecord:
       begin
         if IsNullableType(ATarget.Handle) then
           Result := ReadNullableValue(AToml, ATarget, AMember, AConfig, APath)

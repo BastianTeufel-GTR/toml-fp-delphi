@@ -478,7 +478,7 @@ begin
     tkSet:
       Result := MakeSetValue(AValue, AMember, AConfig);
 
-    tkRecord:
+    tkRecord, tkMRecord:
       begin
         if IsNullableType(AValue.TypeInfo) then
           Result := MakeNullableValue(AValue, AMember, AConfig, APath)
