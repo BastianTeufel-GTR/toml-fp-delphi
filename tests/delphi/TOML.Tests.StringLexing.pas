@@ -56,6 +56,32 @@ type
     [Test] procedure LineEndingBackslash_BlankLinesFollow_TrimsAllWhitespace;
     [Test] procedure LineEndingBackslash_WhitespaceWithoutNewline_IsRejected;
     [Test] procedure LineEndingBackslash_InSingleLineString_IsRejected;
+    [Test] procedure LineEndingBackslash_WhitespaceThenClosingDelimiter;
+    [Test] procedure LineEndingBackslash_CrLfAndBlankLines_TrimsAll;
+    [Test] procedure LineEndingBackslash_WhitespaceThenEof_IsRejected;
+    // Task 6: unterminated strings and control characters
+    [Test] procedure Unterminated_BasicAtEndOfFile_IsRejected;
+    [Test] procedure Unterminated_LiteralAtEndOfFile_IsRejected;
+    [Test] procedure Unterminated_MultilineBasicAtEndOfFile_IsRejected;
+    [Test] procedure Unterminated_MultilineLiteralAtEndOfFile_IsRejected;
+    [Test] procedure Unterminated_BasicAtEndOfLine_IsRejected;
+    [Test] procedure Unterminated_LiteralAtEndOfLine_IsRejected;
+    [Test] procedure Unterminated_BasicFollowedByKey_DoesNotSwallowNextLine;
+    [Test] procedure Unterminated_ErrorNamesStartLine;
+    [Test] procedure ControlChar_NulInBasic_IsRejected;
+    [Test] procedure ControlChar_UnitSeparatorInLiteral_IsRejected;
+    [Test] procedure ControlChar_DeleteInMultilineBasic_IsRejected;
+    [Test] procedure ControlChar_NulInMultilineLiteral_IsRejected;
+    [Test] procedure ControlChar_LoneCrInMultiline_IsRejected;
+    [Test] procedure ControlChar_TabInAllStringKinds_IsAccepted;
+    [Test] procedure ControlChar_CrLfInMultiline_IsAccepted;
+    [Test] procedure ControlChar_EscapedNul_IsAccepted;
+    // Task 6: quotes before the closing delimiter of multi-line strings
+    [Test] procedure MultilineBasic_QuoteBeforeClosing_IsContent;
+    [Test] procedure MultilineBasic_TwoQuotesBeforeClosing_AreContent;
+    [Test] procedure MultilineLiteral_QuoteBeforeClosing_IsContent;
+    [Test] procedure MultilineBasic_SixQuotes_IsRejected;
+    [Test] procedure MultilineBasic_QuotesInside_AreContent;
   end;
 
 implementation
@@ -175,6 +201,137 @@ end;
 procedure TTOMLStringLexingTests.LineEndingBackslash_InSingleLineString_IsRejected;
 begin
   AssertRejected('k = "a\'#10'b"');
+end;
+
+procedure TTOMLStringLexingTests.LineEndingBackslash_WhitespaceThenClosingDelimiter;
+begin
+  Assert.AreEqual('a', ParseValue('k = """a\  '#10'"""'));
+end;
+
+procedure TTOMLStringLexingTests.LineEndingBackslash_CrLfAndBlankLines_TrimsAll;
+begin
+  Assert.AreEqual('ab', ParseValue('k = """a\ '#13#10#13#10'  b"""'));
+end;
+
+procedure TTOMLStringLexingTests.LineEndingBackslash_WhitespaceThenEof_IsRejected;
+begin
+  AssertRejected('k = """a\  ');
+end;
+
+procedure TTOMLStringLexingTests.Unterminated_BasicAtEndOfFile_IsRejected;
+begin
+  AssertRejected('k = "abc');
+end;
+
+procedure TTOMLStringLexingTests.Unterminated_LiteralAtEndOfFile_IsRejected;
+begin
+  AssertRejected('k = ''abc');
+end;
+
+procedure TTOMLStringLexingTests.Unterminated_MultilineBasicAtEndOfFile_IsRejected;
+begin
+  AssertRejected('k = """abc'#10'def');
+end;
+
+procedure TTOMLStringLexingTests.Unterminated_MultilineLiteralAtEndOfFile_IsRejected;
+begin
+  AssertRejected('k = ''''''abc'#10'def');
+end;
+
+procedure TTOMLStringLexingTests.Unterminated_BasicAtEndOfLine_IsRejected;
+begin
+  AssertRejected('k = "abc'#10);
+end;
+
+procedure TTOMLStringLexingTests.Unterminated_LiteralAtEndOfLine_IsRejected;
+begin
+  AssertRejected('k = ''abc'#13#10);
+end;
+
+procedure TTOMLStringLexingTests.Unterminated_BasicFollowedByKey_DoesNotSwallowNextLine;
+begin
+  // Before v1.4.4 this parsed as k = "abc\nj = 1" and silently lost key j
+  AssertRejected('k = "abc'#10'j = 1'#10);
+end;
+
+procedure TTOMLStringLexingTests.Unterminated_ErrorNamesStartLine;
+begin
+  Assert.WillRaiseWithMessage(
+    procedure
+    begin
+      ParseTOML('a = 1'#10'k = "abc'#10).Free;
+    end,
+    ETOMLParserException,
+    'Unterminated string starting at line 2, column 5');
+end;
+
+procedure TTOMLStringLexingTests.ControlChar_NulInBasic_IsRejected;
+begin
+  AssertRejected('k = "a'#0'b"');
+end;
+
+procedure TTOMLStringLexingTests.ControlChar_UnitSeparatorInLiteral_IsRejected;
+begin
+  AssertRejected('k = ''a'#$1F'b''');
+end;
+
+procedure TTOMLStringLexingTests.ControlChar_DeleteInMultilineBasic_IsRejected;
+begin
+  AssertRejected('k = """a'#$7F'b"""');
+end;
+
+procedure TTOMLStringLexingTests.ControlChar_NulInMultilineLiteral_IsRejected;
+begin
+  AssertRejected('k = ''''''a'#0'b''''''');
+end;
+
+procedure TTOMLStringLexingTests.ControlChar_LoneCrInMultiline_IsRejected;
+begin
+  AssertRejected('k = """a'#13'b"""');
+end;
+
+procedure TTOMLStringLexingTests.ControlChar_TabInAllStringKinds_IsAccepted;
+begin
+  Assert.AreEqual('a'#9'b', ParseValue('k = "a'#9'b"'));
+  Assert.AreEqual('a'#9'b', ParseValue('k = ''a'#9'b'''));
+  Assert.AreEqual('a'#9'b', ParseValue('k = """a'#9'b"""'));
+  Assert.AreEqual('a'#9'b', ParseValue('k = ''''''a'#9'b'''''''));
+end;
+
+procedure TTOMLStringLexingTests.ControlChar_CrLfInMultiline_IsAccepted;
+begin
+  Assert.AreEqual('a'#13#10'b', ParseValue('k = """a'#13#10'b"""'));
+end;
+
+procedure TTOMLStringLexingTests.ControlChar_EscapedNul_IsAccepted;
+begin
+  Assert.AreEqual('a'#0'b', ParseValue('k = "a\u0000b"'));
+end;
+
+procedure TTOMLStringLexingTests.MultilineBasic_QuoteBeforeClosing_IsContent;
+begin
+  Assert.AreEqual('a"', ParseValue('k = """a""""'));
+end;
+
+procedure TTOMLStringLexingTests.MultilineBasic_TwoQuotesBeforeClosing_AreContent;
+begin
+  Assert.AreEqual('a""', ParseValue('k = """a"""""'));
+end;
+
+procedure TTOMLStringLexingTests.MultilineLiteral_QuoteBeforeClosing_IsContent;
+begin
+  // TOML source: k = '''a''''
+  Assert.AreEqual('a''', ParseValue('k = ''''''a'''''''''));
+end;
+
+procedure TTOMLStringLexingTests.MultilineBasic_SixQuotes_IsRejected;
+begin
+  AssertRejected('k = """a""""""');
+end;
+
+procedure TTOMLStringLexingTests.MultilineBasic_QuotesInside_AreContent;
+begin
+  Assert.AreEqual('a""b', ParseValue('k = """a""b"""'));
 end;
 
 initialization

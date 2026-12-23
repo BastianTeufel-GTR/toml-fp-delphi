@@ -100,6 +100,24 @@ type
       @raises ETOMLParserException if string is malformed }
     function ScanString: TToken;
 
+    { Validates the raw (unescaped) character at the current position inside
+      a string. Tab is always allowed; LF and CRLF only in multi-line strings.
+      @param AIsMultiline True for multi-line strings
+      @param AStartLine Line of the opening quote, for error messages
+      @param AStartColumn Column of the opening quote, for error messages
+      @raises ETOMLParserException on a newline in a single-line string,
+              a lone CR, or another control character (U+0000..U+001F, U+007F) }
+    procedure CheckRawStringChar(AIsMultiline: Boolean; AStartLine, AStartColumn: Integer);
+
+    { Checks for the closing delimiter of a multi-line string at the current
+      position. A run of three to five quote characters closes the string;
+      the quotes beyond the first three belong to the content.
+      @param AQuoteChar The quote character of the string (" or ')
+      @param AValue String value to append content quotes to
+      @returns True if the string was closed and the run consumed
+      @raises ETOMLParserException on a run of six or more quote characters }
+    function TryScanMultilineClosing(AQuoteChar: Char; var AValue: string): Boolean;
+
     { Scans one escape sequence. The backslash is already consumed; Peek is
       the escape character.
       @param AIsMultiline True inside a multi-line basic string
@@ -419,17 +437,20 @@ function TTOMLLexer.ScanString: TToken;
 var
   IsMultiline: Boolean;
   IsLiteral: Boolean;
+  IsClosed: Boolean;
   QuoteChar: Char;
+  StartLine: Integer;
   StartColumn: Integer;
   TempValue: string;
 begin
-  IsMultiline := False;
-  IsLiteral := False;
+  StartLine := FLine;
   StartColumn := FColumn;
   QuoteChar := Peek;
   IsLiteral := QuoteChar = '''';
+  IsMultiline := False;
+  IsClosed := False;
   Advance; // Skip opening quote
-  
+
   // Check for multiline string
   if (Peek = QuoteChar) and (PeekNext = QuoteChar) then
   begin
@@ -437,66 +458,121 @@ begin
     Advance; // Skip second quote
     Advance; // Skip third quote
     // Skip first newline in multiline strings (both basic and literal per TOML spec)
-    if (Peek = #10) or ((Peek = #13) and (PeekNext = #10)) then
-      begin
-        if Peek = #13 then Advance;
-        if Peek = #10 then Advance;
-      end;
-  end;
-  
-  TempValue := '';
-  try
-    while not IsAtEnd do
+    if Peek = #10 then
+      Advance
+    else if (Peek = #13) and (PeekNext = #10) then
     begin
-      if IsMultiline then
+      Advance;
+      Advance;
+    end;
+  end;
+
+  TempValue := '';
+  while not IsAtEnd do
+  begin
+    if IsMultiline then
+    begin
+      if TryScanMultilineClosing(QuoteChar, TempValue) then
       begin
-        if (Peek = QuoteChar) and (PeekNext = QuoteChar) and 
-           (FPosition + 2 <= Length(FInput)) and (FInput[FPosition + 2] = QuoteChar) then
-        begin
-          Advance; // Skip first quote
-          Advance; // Skip second quote
-          Advance; // Skip third quote
-          Break;
-        end;
-      end
-      else if Peek = QuoteChar then
-      begin
-        Advance;
+        IsClosed := True;
         Break;
       end;
-      
-      if (not IsLiteral) and (Peek = '\') then
-      begin
-        Advance; // consume the backslash
-        ScanEscapeSequence(IsMultiline, TempValue);
-      end
-      else
-        TempValue := TempValue + Advance;
-    end;
-    
-    if IsMultiline and IsLiteral then
-      Result.StringStyle := tssMultilineLiteral
-    else if IsMultiline then
-      Result.StringStyle := tssMultilineBasic
-    else if IsLiteral then
-      Result.StringStyle := tssLiteral
-    else
-      Result.StringStyle := tssBasic;
-
-    Result.TokenType := ttString;
-    Result.Value := TempValue;
-    Result.Line := FLine;
-    Result.Column := StartColumn;
-  except
-    on E: Exception do
+    end
+    else if Peek = QuoteChar then
     begin
-      Result.TokenType := ttString;
-      Result.Value := '';
-      Result.Line := FLine;
-      Result.Column := StartColumn;
-      raise;
+      Advance;
+      IsClosed := True;
+      Break;
+    end;
+
+    if (not IsLiteral) and (Peek = '\') then
+    begin
+      Advance; // consume the backslash
+      ScanEscapeSequence(IsMultiline, TempValue);
+    end
+    else
+    begin
+      CheckRawStringChar(IsMultiline, StartLine, StartColumn);
+      TempValue := TempValue + Advance;
     end;
   end;
+
+  if not IsClosed then
+  begin
+    if IsMultiline then
+      raise ETOMLParserException.CreateFmt(
+        'Unterminated multi-line string starting at line %d, column %d',
+        [StartLine, StartColumn])
+    else
+      raise ETOMLParserException.CreateFmt(
+        'Unterminated string starting at line %d, column %d',
+        [StartLine, StartColumn]);
+  end;
+
+  if IsMultiline and IsLiteral then
+    Result.StringStyle := tssMultilineLiteral
+  else if IsMultiline then
+    Result.StringStyle := tssMultilineBasic
+  else if IsLiteral then
+    Result.StringStyle := tssLiteral
+  else
+    Result.StringStyle := tssBasic;
+
+  Result.TokenType := ttString;
+  Result.Value := TempValue;
+  Result.Line := FLine;
+  Result.Column := StartColumn;
+end;
+
+procedure TTOMLLexer.CheckRawStringChar(AIsMultiline: Boolean;
+  AStartLine, AStartColumn: Integer);
+var
+  C: Char;
+begin
+  C := Peek;
+  case C of
+    #10, #13:
+      begin
+        if not AIsMultiline then
+          raise ETOMLParserException.CreateFmt(
+            'Unterminated string starting at line %d, column %d',
+            [AStartLine, AStartColumn]);
+        if (C = #13) and (PeekNext <> #10) then
+          raise ETOMLParserException.CreateFmt(
+            'Bare carriage return in string at line %d, column %d',
+            [FLine, FColumn]);
+      end;
+    #0..#8, #11, #12, #14..#31, #127:
+      raise ETOMLParserException.CreateFmt(
+        'Control character U+%.4X in string at line %d, column %d',
+        [Ord(C), FLine, FColumn]);
+  end;
+end;
+
+function TTOMLLexer.TryScanMultilineClosing(AQuoteChar: Char;
+  var AValue: string): Boolean;
+var
+  RunLength: Integer;
+  QuoteIndex: Integer;
+begin
+  RunLength := 0;
+  while (FPosition + RunLength <= Length(FInput)) and
+        (FInput[FPosition + RunLength] = AQuoteChar) do
+    Inc(RunLength);
+
+  Result := RunLength >= 3;
+  if not Result then
+    Exit;
+
+  if RunLength > 5 then
+    raise ETOMLParserException.CreateFmt(
+      'Too many quotes at end of multi-line string at line %d, column %d',
+      [FLine, FColumn]);
+
+  // TOML allows one or two quotes directly before the closing delimiter
+  AValue := AValue + StringOfChar(AQuoteChar, RunLength - 3);
+  for QuoteIndex := 1 to RunLength do
+    Advance;
 end;
 
 procedure TTOMLLexer.ScanEscapeSequence(AIsMultiline: Boolean; var AValue: string);
