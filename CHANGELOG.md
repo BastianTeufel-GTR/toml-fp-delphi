@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Line-ending backslash with trailing whitespace.** In a multi-line basic string, a backslash followed by spaces and a newline is valid TOML and is now accepted. All whitespace and newlines after the backslash are trimmed.
 - **Multi-line strings may end with one or two quotes before the closing delimiter.** `"""a""""` is the string `a"`. The parser closed the string at the first `"""` and then failed. Six or more quotes in a row raise `ETOMLParserException`.
 - **Table headers with quoted keys are escaped.** A key such as `a"b`, or one with a backslash or control character, was written into `[...]` and `[[...]]` headers unescaped. This produced invalid TOML or a different key on reload.
+- **New `Nullable<T>` variables are null.** A local `Nullable<Integer>` could start with random stack content and report `HasValue = True`. `Nullable<T>` is now a custom managed record whose `Initialize` operator clears it. The mapper accepts it as before.
 
 #### Changed
 - Raw control characters (U+0000..U+001F except tab, and U+007F) in strings and a lone carriage return in multi-line strings raise `ETOMLParserException`, as TOML 1.0 requires. Escapes such as `\u0000` still work.
