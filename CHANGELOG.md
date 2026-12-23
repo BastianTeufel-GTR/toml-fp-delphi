@@ -8,6 +8,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Changelog
 
+### v1.4.4 - File encoding and string lexing (2026-12-23)
+
+#### Fixed
+- **ANSI files no longer crash `ParseTOMLFromFile`.** Files with Windows-1252 characters such as umlauts raised `EEncodingError`, even when the character was in a comment. `ParseTOMLFile`, `ParseTOMLFromFile` and the `TTomlMapper` file methods now detect the encoding. They check the byte order mark (UTF-8, UTF-16 LE/BE) first, then strict UTF-8, then fall back to Windows-1252. The result does not depend on the system code page. Files are still written as UTF-8 without BOM.
+- **Unterminated strings raise an error.** `k = "abc` without closing quote swallowed the following lines into the value and silently dropped their keys. Single-line strings now end at the line break with `ETOMLParserException`. Multi-line strings without closing delimiter fail at end of file.
+- **`\b` and `\f` escapes are read.** The serializer wrote them, but the parser rejected them, so such strings could not be loaded again.
+- **Line-ending backslash with trailing whitespace.** In a multi-line basic string, a backslash followed by spaces and a newline is valid TOML and is now accepted. All whitespace and newlines after the backslash are trimmed.
+- **Multi-line strings may end with one or two quotes before the closing delimiter.** `"""a""""` is the string `a"`. The parser closed the string at the first `"""` and then failed. Six or more quotes in a row raise `ETOMLParserException`.
+- **Table headers with quoted keys are escaped.** A key such as `a"b`, or one with a backslash or control character, was written into `[...]` and `[[...]]` headers unescaped. This produced invalid TOML or a different key on reload.
+- **New `Nullable<T>` variables are null.** A local `Nullable<Integer>` could start with random stack content and report `HasValue = True`. `Nullable<T>` is now a custom managed record whose `Initialize` operator clears it. The mapper accepts it as before.
+
+#### Changed
+- Raw control characters (U+0000..U+001F except tab, and U+007F) in strings and a lone carriage return in multi-line strings raise `ETOMLParserException`, as TOML 1.0 requires. Escapes such as `\u0000` still work.
+- `\uD800`..`\uDFFF` escapes (surrogates) raise `ETOMLParserException`.
+- The serializer escapes DEL and lone carriage returns in basic strings and quoted keys. It writes multi-line literal strings that contain control characters as multi-line basic strings. Its output passes the stricter parser.
+- **Migration:** earlier versions wrote DEL and other control characters raw into multi-line strings. Such files now raise `ETOMLParserException`. Replace the raw character in the file with an escape such as `\u007f`.
+- The `\'` escape is still accepted for compatibility, although TOML 1.0 does not define it.
+
 ### v1.4.3 - Inline tables and floats (2026-12-18)
 
 #### Fixed

@@ -65,6 +65,7 @@
             <MainSource>MainSource</MainSource>
         </DelphiCompile>
         <DCCReference Include="..\..\src\TOML.pas"/>
+        <DCCReference Include="..\..\src\TOML.Encoding.pas"/>
         <DCCReference Include="..\..\src\TOML.Types.pas"/>
         <DCCReference Include="..\..\src\TOML.Parser.pas"/>
         <DCCReference Include="..\..\src\TOML.Serializer.pas"/>
@@ -138,6 +139,8 @@
         <DCCReference Include="TOML.Tests.Mapper.ErrorPaths.pas"/>
         <DCCReference Include="TOML.Tests.Mapper.RoundTrip.FailureModes.pas"/>
         <DCCReference Include="TOML.Tests.RoundTripFormat.pas"/>
+        <DCCReference Include="TOML.Tests.Encoding.pas"/>
+        <DCCReference Include="TOML.Tests.StringLexing.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>
@@ -158,8 +161,8 @@
             <Platforms>
                 <Platform value="Android">False</Platform>
                 <Platform value="Android64">False</Platform>
-                <Platform value="Linux64">False</Platform>
-                <Platform value="Win32">False</Platform>
+                <Platform value="Linux64">True</Platform>
+                <Platform value="Win32">True</Platform>
                 <Platform value="Win64">True</Platform>
             </Platforms>
         </BorlandProject>

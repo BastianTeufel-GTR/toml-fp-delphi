@@ -31,6 +31,12 @@ type
     procedure SetValue(const AValue: T);
     class operator Implicit(const AValue: T): Nullable<T>;
     class operator Explicit(const ANullable: Nullable<T>): T;
+    /// <summary>
+    /// Makes every new Nullable null, including uninitialized local
+    /// variables. Without it a local Nullable of an unmanaged T could start
+    /// with random stack content and report HasValue = True.
+    /// </summary>
+    class operator Initialize(out ADest: Nullable<T>);
   end;
 
 implementation
@@ -74,6 +80,12 @@ end;
 class operator Nullable<T>.Explicit(const ANullable: Nullable<T>): T;
 begin
   Result := ANullable.GetValue;
+end;
+
+class operator Nullable<T>.Initialize(out ADest: Nullable<T>);
+begin
+  ADest.FHasValue := False;
+  ADest.FValue    := Default(T);
 end;
 
 end.

@@ -592,7 +592,8 @@ var
   Ctx:   TRttiContext;
   RType: TRttiType;
 begin
-  if (ATypeInfo = nil) or (ATypeInfo^.Kind <> tkRecord) then Exit(False);
+  // Nullable<T> is a custom managed record (tkMRecord) since v1.4.4
+  if (ATypeInfo = nil) or not (ATypeInfo^.Kind in [tkRecord, tkMRecord]) then Exit(False);
   Ctx := TRttiContext.Create;
   try
     RType := Ctx.GetType(ATypeInfo);

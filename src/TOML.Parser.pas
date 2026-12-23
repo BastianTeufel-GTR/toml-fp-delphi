@@ -99,6 +99,48 @@ type
       @returns The scanned string token
       @raises ETOMLParserException if string is malformed }
     function ScanString: TToken;
+
+    { Validates the raw (unescaped) character at the current position inside
+      a string. Tab is always allowed; LF and CRLF only in multi-line strings.
+      @param AIsMultiline True for multi-line strings
+      @param AStartLine Line of the opening quote, for error messages
+      @param AStartColumn Column of the opening quote, for error messages
+      @raises ETOMLParserException on a newline in a single-line string,
+              a lone CR, or another control character (U+0000..U+001F, U+007F) }
+    procedure CheckRawStringChar(AIsMultiline: Boolean; AStartLine, AStartColumn: Integer);
+
+    { Checks for the closing delimiter of a multi-line string at the current
+      position. A run of three to five quote characters closes the string;
+      the quotes beyond the first three belong to the content.
+      @param AQuoteChar The quote character of the string (" or ')
+      @param AValue String value to append content quotes to
+      @returns True if the string was closed and the run consumed
+      @raises ETOMLParserException on a run of six or more quote characters }
+    function TryScanMultilineClosing(AQuoteChar: Char; var AValue: string): Boolean;
+
+    { Scans one escape sequence. The backslash is already consumed; Peek is
+      the escape character.
+      @param AIsMultiline True inside a multi-line basic string
+      @param AValue String value to append the decoded character to
+      @raises ETOMLParserException on an invalid escape }
+    procedure ScanEscapeSequence(AIsMultiline: Boolean; var AValue: string);
+
+    { Checks whether only spaces or tabs separate the current position from
+      LF or CRLF. Used right after a backslash in a multi-line basic string.
+      @returns True for a line-ending backslash }
+    function IsLineEndingBackslash: Boolean;
+
+    { Skips spaces, tabs, LF and CRLF after a line-ending backslash. Stops at
+      the first other character, including a lone CR. }
+    procedure SkipLineEndingWhitespace;
+
+    { Scans the hex digits of a \u or \U escape. The u/U is already consumed.
+      @param AEscapeChar 'u' (4 digits) or 'U' (8 digits)
+      @returns The decoded character, a surrogate pair for code points
+               above U+FFFF
+      @raises ETOMLParserException on missing or invalid digits, surrogate
+              code points and values above U+10FFFF }
+    function ScanUnicodeEscape(AEscapeChar: Char): string;
     
     { Scans a number token (integer or float)
       @returns The scanned number token
@@ -235,7 +277,9 @@ type
   @raises ETOMLParserException on parse error }
 function ParseTOMLString(const ATOML: string): TTOMLTable;
 
-{ Parses a TOML file into a table
+{ Parses a TOML file into a table.
+  Reads UTF-8 (with or without BOM), UTF-16 LE/BE (with BOM) and
+  Windows-1252 files. See TOML.Encoding.
   @param AFileName The file to parse
   @returns The parsed TOML table
   @raises ETOMLParserException on parse error
@@ -249,6 +293,9 @@ function ParseTOMLFile(const AFileName: string): TTOMLTable;
 function EscapeTomlString(const AValue: string): string;
 
 implementation
+
+uses
+  TOML.Encoding;
 
 { Helper functions }
 
@@ -267,21 +314,19 @@ end;
 function ParseTOMLFile(const AFileName: string): TTOMLTable;
 var
   FileStream: TFileStream;
-  StringStream: TStringStream;
+  Bytes: TBytes;
 begin
   FileStream := TFileStream.Create(AFileName, fmOpenRead or fmShareDenyWrite);
   try
-    // TOML files are UTF-8 by specification
-    StringStream := TStringStream.Create('', TEncoding.UTF8);
-    try
-      StringStream.CopyFrom(FileStream, 0);
-      Result := ParseTOMLString(StringStream.DataString);
-    finally
-      StringStream.Free;
-    end;
+    SetLength(Bytes, FileStream.Size);
+    if Length(Bytes) > 0 then
+      FileStream.ReadBuffer(Bytes[0], Length(Bytes));
   finally
     FileStream.Free;
   end;
+  // TOML files should be UTF-8, but older tools wrote ANSI or UTF-16.
+  // DecodeTOMLBytes detects the encoding and never raises.
+  Result := ParseTOMLString(DecodeTOMLBytes(Bytes));
 end;
 
 function EscapeTomlString(const AValue: string): string;
@@ -302,9 +347,9 @@ begin
       #12: Result := Result + '\f';   // Form feed
       #13: Result := Result + '\r';   // Carriage return
     else
-      // Control characters (U+0000 to U+001F except those handled above)
-      // should be escaped as \uXXXX per TOML spec
-      if (Ord(C) < 32) and not (C in [#8, #9, #10, #12, #13]) then
+      // Control characters (U+0000 to U+001F except those handled above, and
+      // U+007F) must be escaped as \uXXXX per TOML spec
+      if ((Ord(C) < 32) or (C = #127)) and not CharInSet(C, [#8, #9, #10, #12, #13]) then
         Result := Result + Format('\u%.4x', [Ord(C)])
       else
         Result := Result + C;
@@ -392,22 +437,20 @@ function TTOMLLexer.ScanString: TToken;
 var
   IsMultiline: Boolean;
   IsLiteral: Boolean;
+  IsClosed: Boolean;
   QuoteChar: Char;
+  StartLine: Integer;
   StartColumn: Integer;
   TempValue: string;
-  UnicodeEscapeChar: Char;
-  HexStr: string;
-  HexLen: Integer;
-  CodePoint: UInt32;
-  HexIndex: Integer;
 begin
-  IsMultiline := False;
-  IsLiteral := False;
+  StartLine := FLine;
   StartColumn := FColumn;
   QuoteChar := Peek;
   IsLiteral := QuoteChar = '''';
+  IsMultiline := False;
+  IsClosed := False;
   Advance; // Skip opening quote
-  
+
   // Check for multiline string
   if (Peek = QuoteChar) and (PeekNext = QuoteChar) then
   begin
@@ -415,136 +458,224 @@ begin
     Advance; // Skip second quote
     Advance; // Skip third quote
     // Skip first newline in multiline strings (both basic and literal per TOML spec)
-    if (Peek = #10) or ((Peek = #13) and (PeekNext = #10)) then
-      begin
-        if Peek = #13 then Advance;
-        if Peek = #10 then Advance;
-      end;
-  end;
-  
-  TempValue := '';
-  try
-    while not IsAtEnd do
+    if Peek = #10 then
+      Advance
+    else if (Peek = #13) and (PeekNext = #10) then
     begin
-      if IsMultiline then
+      Advance;
+      Advance;
+    end;
+  end;
+
+  TempValue := '';
+  while not IsAtEnd do
+  begin
+    if IsMultiline then
+    begin
+      if TryScanMultilineClosing(QuoteChar, TempValue) then
       begin
-        if (Peek = QuoteChar) and (PeekNext = QuoteChar) and 
-           (FPosition + 2 <= Length(FInput)) and (FInput[FPosition + 2] = QuoteChar) then
-        begin
-          Advance; // Skip first quote
-          Advance; // Skip second quote
-          Advance; // Skip third quote
-          Break;
-        end;
-      end
-      else if Peek = QuoteChar then
-      begin
-        Advance;
+        IsClosed := True;
         Break;
       end;
-      
-      if (not IsLiteral) and (Peek = '\') then
-      begin
-        Advance; // Skip backslash
-        case Peek of
-          'n': TempValue := TempValue + #10;
-          't': TempValue := TempValue + #9;
-          'r': TempValue := TempValue + #13;
-          '\': TempValue := TempValue + '\';
-          '"': TempValue := TempValue + '"';
-          '''': TempValue := TempValue + '''';
-          'u', 'U': begin
-            // Handle Unicode escapes
-            // \uXXXX for 4 hex digits (U+0000 to U+FFFF)
-            // \UXXXXXXXX for 8 hex digits (U+00000000 to U+10FFFF)
-            UnicodeEscapeChar := Advance;  // Consume 'u' or 'U'
-
-            // Determine how many hex digits to read
-            if UnicodeEscapeChar = 'u' then
-              HexLen := 4
-            else
-              HexLen := 8;
-
-            // Read hex digits
-            HexStr := '';
-            for HexIndex := 1 to HexLen do
-            begin
-              if IsAtEnd then
-                raise ETOMLParserException.CreateFmt('Incomplete Unicode escape at line %d, column %d',
-                  [FLine, FColumn]);
-              if not (Peek in ['0'..'9', 'A'..'F', 'a'..'f']) then
-                raise ETOMLParserException.CreateFmt('Invalid hex digit in Unicode escape at line %d, column %d',
-                  [FLine, FColumn]);
-              HexStr := HexStr + Advance;
-            end;
-
-            // Convert hex to code point
-            CodePoint := StrToInt('$' + HexStr);
-
-            // Validate code point
-            if CodePoint > $10FFFF then
-              raise ETOMLParserException.CreateFmt('Unicode code point out of range at line %d, column %d',
-                [FLine, FColumn]);
-
-            // Convert code point to string
-            if CodePoint <= $FFFF then
-              // BMP character - single WideChar
-              TempValue := TempValue + Char(CodePoint)
-            else
-            begin
-              // Supplementary character - need surrogate pair
-              CodePoint := CodePoint - $10000;
-              TempValue := TempValue + Char($D800 + (CodePoint shr 10));
-              TempValue := TempValue + Char($DC00 + (CodePoint and $3FF));
-            end;
-
-            // Skip the final Advance call - we've already consumed all characters
-            Continue;
-          end;
-          #10, #13: begin
-            // Line-ending backslash: trim newline and following whitespace
-            if IsMultiline then
-            begin
-              if Peek = #13 then Advance; // Skip CR
-              if Peek = #10 then Advance; // Skip LF
-              // Skip leading whitespace on next line
-              while not IsAtEnd and ((Peek = ' ') or (Peek = #9)) do
-                Advance;
-              Continue;
-            end
-            else
-              raise ETOMLParserException.Create('Invalid escape sequence');
-          end;
-          else raise ETOMLParserException.Create('Invalid escape sequence');
-        end;
-        Advance;
-      end
-      else
-        TempValue := TempValue + Advance;
-    end;
-    
-    if IsMultiline and IsLiteral then
-      Result.StringStyle := tssMultilineLiteral
-    else if IsMultiline then
-      Result.StringStyle := tssMultilineBasic
-    else if IsLiteral then
-      Result.StringStyle := tssLiteral
-    else
-      Result.StringStyle := tssBasic;
-
-    Result.TokenType := ttString;
-    Result.Value := TempValue;
-    Result.Line := FLine;
-    Result.Column := StartColumn;
-  except
-    on E: Exception do
+    end
+    else if Peek = QuoteChar then
     begin
-      Result.TokenType := ttString;
-      Result.Value := '';
-      Result.Line := FLine;
-      Result.Column := StartColumn;
-      raise;
+      Advance;
+      IsClosed := True;
+      Break;
     end;
+
+    if (not IsLiteral) and (Peek = '\') then
+    begin
+      Advance; // consume the backslash
+      ScanEscapeSequence(IsMultiline, TempValue);
+    end
+    else
+    begin
+      CheckRawStringChar(IsMultiline, StartLine, StartColumn);
+      TempValue := TempValue + Advance;
+    end;
+  end;
+
+  if not IsClosed then
+  begin
+    if IsMultiline then
+      raise ETOMLParserException.CreateFmt(
+        'Unterminated multi-line string starting at line %d, column %d',
+        [StartLine, StartColumn])
+    else
+      raise ETOMLParserException.CreateFmt(
+        'Unterminated string starting at line %d, column %d',
+        [StartLine, StartColumn]);
+  end;
+
+  if IsMultiline and IsLiteral then
+    Result.StringStyle := tssMultilineLiteral
+  else if IsMultiline then
+    Result.StringStyle := tssMultilineBasic
+  else if IsLiteral then
+    Result.StringStyle := tssLiteral
+  else
+    Result.StringStyle := tssBasic;
+
+  Result.TokenType := ttString;
+  Result.Value := TempValue;
+  Result.Line := FLine;
+  Result.Column := StartColumn;
+end;
+
+procedure TTOMLLexer.CheckRawStringChar(AIsMultiline: Boolean;
+  AStartLine, AStartColumn: Integer);
+var
+  C: Char;
+begin
+  C := Peek;
+  case C of
+    #10, #13:
+      begin
+        if not AIsMultiline then
+          raise ETOMLParserException.CreateFmt(
+            'Unterminated string starting at line %d, column %d',
+            [AStartLine, AStartColumn]);
+        if (C = #13) and (PeekNext <> #10) then
+          raise ETOMLParserException.CreateFmt(
+            'Bare carriage return in string at line %d, column %d',
+            [FLine, FColumn]);
+      end;
+    #0..#8, #11, #12, #14..#31, #127:
+      raise ETOMLParserException.CreateFmt(
+        'Control character U+%.4X in string at line %d, column %d',
+        [Ord(C), FLine, FColumn]);
+  end;
+end;
+
+function TTOMLLexer.TryScanMultilineClosing(AQuoteChar: Char;
+  var AValue: string): Boolean;
+var
+  RunLength: Integer;
+  QuoteIndex: Integer;
+begin
+  RunLength := 0;
+  while (FPosition + RunLength <= Length(FInput)) and
+        (FInput[FPosition + RunLength] = AQuoteChar) do
+    Inc(RunLength);
+
+  Result := RunLength >= 3;
+  if not Result then
+    Exit;
+
+  if RunLength > 5 then
+    raise ETOMLParserException.CreateFmt(
+      'Too many quotes at end of multi-line string at line %d, column %d',
+      [FLine, FColumn]);
+
+  // TOML allows one or two quotes directly before the closing delimiter
+  AValue := AValue + StringOfChar(AQuoteChar, RunLength - 3);
+  for QuoteIndex := 1 to RunLength do
+    Advance;
+end;
+
+procedure TTOMLLexer.ScanEscapeSequence(AIsMultiline: Boolean; var AValue: string);
+var
+  EscapeChar: Char;
+begin
+  if AIsMultiline and IsLineEndingBackslash then
+  begin
+    SkipLineEndingWhitespace;
+    Exit;
+  end;
+
+  EscapeChar := Peek;
+  case EscapeChar of
+    'b': AValue := AValue + #8;
+    't': AValue := AValue + #9;
+    'n': AValue := AValue + #10;
+    'f': AValue := AValue + #12;
+    'r': AValue := AValue + #13;
+    '"': AValue := AValue + '"';
+    '\': AValue := AValue + '\';
+    '''': AValue := AValue + ''''; // not TOML 1.0, accepted for compatibility
+    'u', 'U':
+      begin
+        Advance; // consume u/U
+        AValue := AValue + ScanUnicodeEscape(EscapeChar);
+        Exit;
+      end;
+  else
+    raise ETOMLParserException.CreateFmt(
+      'Invalid escape sequence at line %d, column %d', [FLine, FColumn]);
+  end;
+  Advance; // consume the escape character
+end;
+
+function TTOMLLexer.IsLineEndingBackslash: Boolean;
+var
+  I: Integer;
+begin
+  I := FPosition;
+  while (I <= Length(FInput)) and ((FInput[I] = ' ') or (FInput[I] = #9)) do
+    Inc(I);
+  Result := (I <= Length(FInput)) and
+    ((FInput[I] = #10) or
+     ((FInput[I] = #13) and (I < Length(FInput)) and (FInput[I + 1] = #10)));
+end;
+
+procedure TTOMLLexer.SkipLineEndingWhitespace;
+begin
+  while not IsAtEnd do
+    case Peek of
+      ' ', #9, #10:
+        Advance;
+      #13:
+        if PeekNext = #10 then
+          Advance
+        else
+          Break;
+    else
+      Break;
+    end;
+end;
+
+function TTOMLLexer.ScanUnicodeEscape(AEscapeChar: Char): string;
+var
+  HexLen, HexIndex: Integer;
+  HexStr: string;
+  CodePoint: UInt32;
+begin
+  if AEscapeChar = 'u' then
+    HexLen := 4
+  else
+    HexLen := 8;
+
+  HexStr := '';
+  for HexIndex := 1 to HexLen do
+  begin
+    if IsAtEnd then
+      raise ETOMLParserException.CreateFmt(
+        'Incomplete Unicode escape at line %d, column %d', [FLine, FColumn]);
+    if not CharInSet(Peek, ['0'..'9', 'A'..'F', 'a'..'f']) then
+      raise ETOMLParserException.CreateFmt(
+        'Invalid hex digit in Unicode escape at line %d, column %d', [FLine, FColumn]);
+    HexStr := HexStr + Advance;
+  end;
+
+  // StrToInt64 so that 8 hex digits above $7FFFFFFF do not wrap
+  CodePoint := UInt32(StrToInt64('$' + HexStr));
+
+  if CodePoint > $10FFFF then
+    raise ETOMLParserException.CreateFmt(
+      'Unicode code point out of range at line %d, column %d', [FLine, FColumn]);
+  if (CodePoint >= $D800) and (CodePoint <= $DFFF) then
+    raise ETOMLParserException.CreateFmt(
+      'Unicode escape U+%.4X is a surrogate and not allowed at line %d, column %d',
+      [CodePoint, FLine, FColumn]);
+
+  if CodePoint <= $FFFF then
+    Result := Char(CodePoint)
+  else
+  begin
+    Dec(CodePoint, $10000);
+    Result := Char($D800 + (CodePoint shr 10)) + Char($DC00 + (CodePoint and $3FF));
   end;
 end;
 

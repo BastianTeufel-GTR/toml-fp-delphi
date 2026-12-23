@@ -4,7 +4,7 @@
 [![Delphi 12](https://img.shields.io/badge/Delphi-12-red.svg)](https://www.embarcadero.com/products/delphi)
 [![Free Pascal](https://img.shields.io/badge/Free%20Pascal-3.2.2-blue.svg)](https://www.freepascal.org/)
 [![TOML](https://img.shields.io/badge/TOML-1.0.0-green.svg)](https://toml.io/)
-[![Version](https://img.shields.io/badge/Version-1.4.3-blueviolet.svg)]()
+[![Version](https://img.shields.io/badge/Version-1.4.4-blueviolet.svg)]()
 
 A robust [TOML (Tom's Obvious, Minimal Language)](https://toml.io/) parser and serializer for Delphi and Free Pascal, fully compliant with the TOML v1.0.0 specification.
 
@@ -27,6 +27,7 @@ A robust [TOML (Tom's Obvious, Minimal Language)](https://toml.io/) parser and s
     - [Steps](#steps)
   - [Quick Start](#quick-start)
     - [Basic Usage](#basic-usage)
+    - [File encoding](#file-encoding)
     - [Writing TOML Files](#writing-toml-files)
   - [Object Mapper](#object-mapper)
     - [Quick start](#quick-start-1)
@@ -178,6 +179,12 @@ revision = "1.2.1af"
 name = "My Amazing Project"
 version = "1.0.0"
 ```
+
+### File encoding
+
+`ParseTOMLFromFile` reads UTF-8 with or without byte order mark, UTF-16 LE and BE with byte order mark, and Windows-1252 (ANSI) files. It checks the byte order mark first, then whether the bytes are valid UTF-8, and falls back to Windows-1252. The result is the same on every platform and does not depend on the system code page.
+
+`SerializeTOMLToFile` writes UTF-8 without byte order mark, as the TOML specification requires. Loading an ANSI file and saving it again converts it to UTF-8.
 
 
 ### Writing TOML Files

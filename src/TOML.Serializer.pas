@@ -194,9 +194,8 @@ begin
     with TStringList.Create do
     try
       Text := TOML;
-      // TOML files are UTF-8 by specification and ParseTOMLFile decodes them
-      // strictly as UTF-8. Without an explicit encoding SaveToFile would write
-      // the ANSI code page and break the round-trip for non-ASCII text.
+      // TOML files are UTF-8 by specification. Without an explicit encoding
+      // SaveToFile would write the ANSI code page.
       WriteBOM := False;
       SaveToFile(AFileName, TEncoding.UTF8);
       Result := True;
@@ -267,29 +266,32 @@ begin
 end;
 
 function TTOMLSerializer.BuildPath(const AKey: string = ''): string;
+
+  /// Returns AComponent as a bare key, or as an escaped quoted key if it
+  /// contains characters a bare key cannot hold.
+  function FormatComponent(const AComponent: string): string;
+  begin
+    if NeedsQuoting(AComponent) then
+      Result := '"' + EscapeTomlString(AComponent) + '"'
+    else
+      Result := AComponent;
+  end;
+
 var
   i: Integer;
-  Component: string;
 begin
   Result := '';
   for i := 0 to FCurrentPath.Count - 1 do
   begin
     if i > 0 then
       Result := Result + '.';
-    Component := FCurrentPath[i];
-    if NeedsQuoting(Component) then
-      Result := Result + '"' + Component + '"'
-    else
-      Result := Result + Component;
+    Result := Result + FormatComponent(FCurrentPath[i]);
   end;
   if AKey <> '' then
   begin
     if Result <> '' then
       Result := Result + '.';
-    if NeedsQuoting(AKey) then
-      Result := Result + '"' + AKey + '"'
-    else
-      Result := Result + AKey;
+    Result := Result + FormatComponent(AKey);
   end;
 end;
 
@@ -318,8 +320,8 @@ begin
       '"': FStringBuilder.Append('\"');   // Quote
       '\': FStringBuilder.Append('\\');   // Backslash
       else
-        if C < #32 then
-          // Control characters as unicode escapes
+        if (C < #32) or (C = #127) then
+          // Control characters (and DEL) as unicode escapes
           FStringBuilder.AppendFormat('\u%.4x', [Ord(C)])
         else
           FStringBuilder.Append(C);
@@ -329,6 +331,26 @@ begin
 end;
 
 procedure TTOMLSerializer.WriteStringValue(const AValue: TTOMLString);
+
+  /// True if S cannot be written as a multi-line literal string: it contains
+  /// ''' or a control character other than tab, LF and CR as part of CRLF.
+  function NeedsBasicForMultilineLiteral(const S: string): Boolean;
+  var
+    J: Integer;
+  begin
+    Result := Pos('''''''', S) > 0;
+    J := 1;
+    while not Result and (J <= Length(S)) do
+    begin
+      case S[J] of
+        #9, #10: ;
+        #13: Result := (J = Length(S)) or (S[J + 1] <> #10);
+        #0..#8, #11, #12, #14..#31, #127: Result := True;
+      end;
+      Inc(J);
+    end;
+  end;
+
 var
   i: Integer;
   C: Char;
@@ -345,7 +367,7 @@ begin
       // Fall back to basic if value contains single quote or control chars
       HasControlChars := False;
       for i := 1 to Length(S) do
-        if Ord(S[i]) < 32 then
+        if (Ord(S[i]) < 32) or (S[i] = #127) then
         begin
           HasControlChars := True;
           Break;
@@ -380,9 +402,14 @@ begin
           #8:  FStringBuilder.Append('\b');
           #9:  FStringBuilder.Append(#9);   // Tab allowed literally in multiline
           #10: FStringBuilder.Append(#10);  // Newline allowed literally
-          #13: FStringBuilder.Append(#13);  // CR allowed literally
+          #13:
+            // CR is allowed literally only as part of CRLF
+            if (i < Length(S)) and (S[i + 1] = #10) then
+              FStringBuilder.Append(#13)
+            else
+              FStringBuilder.Append('\r');
           else
-            if C < #32 then
+            if (C < #32) or (C = #127) then
               FStringBuilder.AppendFormat('\u%.4x', [Ord(C)])
             else
               FStringBuilder.Append(C);
@@ -393,8 +420,9 @@ begin
 
     tssMultilineLiteral:
     begin
-      // Fall back to multiline basic if value contains '''
-      if Pos('''''''', S) > 0 then
+      // Fall back to multiline basic if the value contains ''' or control
+      // characters that a literal string cannot hold
+      if NeedsBasicForMultilineLiteral(S) then
       begin
         // Output as multiline basic instead
         FStringBuilder.Append('"""');
